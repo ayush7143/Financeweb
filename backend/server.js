@@ -103,13 +103,15 @@ const employeeExpenseRoutes = require('./routes/employeeExpense.routes');
 const salaryExpenseRoutes = require('./routes/salaryExpense.routes');
 const vendorPaymentRoutes = require('./routes/vendorPayment.routes');
 const referenceDataRoutes = require('./routes/referenceData.routes');
+const reportRoutes = require('./src/routes/reportRoutes');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/income', incomeRoutes);
 app.use('/api/employee-expense', employeeExpenseRoutes);
 app.use('/api/salary-expense', salaryExpenseRoutes);
-app.use('/api/vendor-payment', vendorPaymentRoutes);
+app.use('/api/vendor-payments', vendorPaymentRoutes);
 app.use('/api/reference', referenceDataRoutes);
+app.use('/api/reports', reportRoutes);
 
 // Error Handler
 app.use((err, req, res, next) => {

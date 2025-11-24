@@ -1,62 +1,26 @@
 const express = require('express');
 const router = express.Router();
-const { VendorPayment } = require('../Database/financialSchemas');
+const vendorPaymentController = require('../src/controllers/vendorPaymentController');
 
 // Create vendor payment
-router.post('/', async (req, res) => {
-    try {
-        const newPayment = await VendorPayment.create(req.body);
-        res.status(201).json(newPayment);
-    } catch (error) {
-        res.status(400).json({ message: error.message });
-    }
-});
+router.post('/', vendorPaymentController.createVendorPayment);
 
 // Get all vendor payments
-router.get('/', async (req, res) => {
-    try {
-        const payments = await VendorPayment.find();
-        res.json(payments);
-    } catch (error) {
-        res.status(500).json({ message: error.message });
-    }
-});
+router.get('/', vendorPaymentController.getAllVendorPayments);
+
+// Get expense types
+router.get('/expense-types', vendorPaymentController.getExpenseTypes);
+
+// Get supported currencies
+router.get('/currencies', vendorPaymentController.getSupportedCurrencies);
 
 // Get single vendor payment
-router.get('/:id', async (req, res) => {
-    try {
-        const payment = await VendorPayment.findById(req.params.id);
-        if (!payment) return res.status(404).json({ message: 'Payment not found' });
-        res.json(payment);
-    } catch (error) {
-        res.status(500).json({ message: error.message });
-    }
-});
+router.get('/:id', vendorPaymentController.getVendorPaymentById);
 
 // Update vendor payment
-router.put('/:id', async (req, res) => {
-    try {
-        const payment = await VendorPayment.findByIdAndUpdate(
-            req.params.id,
-            req.body,
-            { new: true }
-        );
-        if (!payment) return res.status(404).json({ message: 'Payment not found' });
-        res.json(payment);
-    } catch (error) {
-        res.status(400).json({ message: error.message });
-    }
-});
+router.put('/:id', vendorPaymentController.updateVendorPayment);
 
 // Delete vendor payment
-router.delete('/:id', async (req, res) => {
-    try {
-        const payment = await VendorPayment.findByIdAndDelete(req.params.id);
-        if (!payment) return res.status(404).json({ message: 'Payment not found' });
-        res.json({ message: 'Payment deleted' });
-    } catch (error) {
-        res.status(500).json({ message: error.message });
-    }
-});
+router.delete('/:id', vendorPaymentController.deleteVendorPayment);
 
 module.exports = router;

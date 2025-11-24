@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowUpTrayIcon, DocumentTextIcon, CheckBadgeIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline';
+import { ArrowUpTrayIcon, DocumentTextIcon, CheckBadgeIcon, ExclamationTriangleIcon, ArrowDownTrayIcon } from '@heroicons/react/24/outline';
 import { excelApi } from '../api/apiService';
 
 const ExcelUpload = () => {
@@ -14,22 +14,38 @@ const ExcelUpload = () => {
     { 
       id: 'employee', 
       name: 'Employee Expense',
-      requiredColumns: ['Date', 'Employee Name', 'Category', 'Description', 'Amount Paid', 'Status']
+      requiredColumns: ['Date', 'Employee Name', 'Category', 'Description', 'Amount Paid', 'Status'],
+      sampleData: [
+        ['2024-01-01', 'John Doe', 'Travel', 'Business trip to Mumbai', '5000', 'Pending'],
+        ['2024-01-02', 'Jane Smith', 'Meals', 'Client meeting lunch', '1500', 'Approved']
+      ]
     },
     { 
       id: 'salary', 
       name: 'Salary Expense',
-      requiredColumns: ['Date', 'Employee Name', 'Basic Salary', 'Allowances', 'Deductions', 'Net Salary', 'Payment Status']
+      requiredColumns: ['Date', 'Employee Name', 'Basic Salary', 'Allowances', 'Deductions', 'Net Salary', 'Payment Status'],
+      sampleData: [
+        ['2024-01-01', 'John Doe', '50000', '10000', '5000', '55000', 'Paid'],
+        ['2024-01-01', 'Jane Smith', '45000', '8000', '4500', '48500', 'Pending']
+      ]
     },
     { 
       id: 'vendor', 
       name: 'Vendor Payment',
-      requiredColumns: ['Invoice Date', 'Vendor Name', 'GST Number', 'Invoice Number', 'Amount', 'Tax Amount', 'Total Amount', 'Payment Status']
+      requiredColumns: ['Invoice Date', 'Vendor Name', 'GST Number', 'Invoice Number', 'Amount', 'Tax Amount', 'Total Amount', 'Payment Status'],
+      sampleData: [
+        ['2024-01-01', 'ABC Supplies Ltd', '22AAAAA0000A1Z5', 'INV-001', '10000', '1800', '11800', 'Paid'],
+        ['2024-01-02', 'XYZ Services', '27BBBBB1111B2Z6', 'INV-002', '15000', '2700', '17700', 'Pending']
+      ]
     },
     { 
       id: 'income', 
       name: 'Income Entry',
-      requiredColumns: ['Date', 'Source', 'Category', 'Amount Received', 'Payment Mode', 'Reference Number']
+      requiredColumns: ['Date', 'Source', 'Category', 'Amount Received', 'Payment Mode', 'Reference Number'],
+      sampleData: [
+        ['2024-01-01', 'Client A', 'Service Income', '100000', 'Bank Transfer', 'REF-001'],
+        ['2024-01-02', 'Client B', 'Product Sales', '75000', 'UPI', 'REF-002']
+      ]
     }
   ];
   
@@ -95,6 +111,33 @@ const ExcelUpload = () => {
     setIsDragging(false);
   };
   
+  const downloadTemplate = (templateType) => {
+    const selectedType = dataTypes.find(type => type.id === templateType);
+    if (!selectedType) return;
+    
+    // Create CSV content
+    const headers = selectedType.requiredColumns;
+    const csvContent = [
+      headers.join(','),
+      ...selectedType.sampleData.map(row => 
+        row.map(cell => `"${cell}"`).join(',')
+      ),
+      // Add empty rows for user to fill
+      Array(5).fill('').map(() => headers.map(() => '""').join(','))
+    ].flat().join('\n');
+    
+    // Create and download file
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `${selectedType.name.replace(' ', '_')}_Template.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+  
   const handleSubmit = async (e) => {
     e.preventDefault();
     
@@ -115,11 +158,27 @@ const ExcelUpload = () => {
       const response = await excelApi.upload(formData);
       
       if (response.status === 200) {
+        const { success, errors } = response.data;
+        let message = `Successfully uploaded ${file.name}`;
+        
+        if (success && success.length > 0) {
+          message += `\\n${success.join('\\n')}`;
+        }
+        
+        if (errors && errors.length > 0) {
+          message += `\\n\\nWarnings:\\n${errors.join('\\n')}`;
+        }
+        
         setUploadStatus({
           type: 'success',
-          message: `Successfully uploaded and processed ${file.name}`
+          message: message
         });
         setFile(null);
+        
+        // Trigger refresh of other pages that might show this data
+        window.dispatchEvent(new CustomEvent('dataUpdated', { 
+          detail: { type: dataType, action: 'import' } 
+        }));
       }
     } catch (error) {
       setUploadStatus({
@@ -254,9 +313,49 @@ const ExcelUpload = () => {
         </form>
         
         <div className="mt-8 border-t pt-6">
+          <h3 className="text-lg font-medium text-gray-900 mb-4">Download Excel Templates</h3>
+          
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+            {dataTypes.map(type => (
+              <motion.div
+                key={type.id}
+                className="bg-gradient-to-br from-primary-50 to-primary-100 p-4 rounded-lg border border-primary-200"
+                whileHover={{ scale: 1.02 }}
+                transition={{ duration: 0.2 }}
+              >
+                <h4 className="font-medium text-gray-800 mb-2">{type.name}</h4>
+                <p className="text-xs text-gray-600 mb-3">
+                  {type.requiredColumns.length} columns required
+                </p>
+                <button
+                  onClick={() => downloadTemplate(type.id)}
+                  className="w-full flex items-center justify-center px-3 py-2 bg-primary-600 text-white text-sm font-medium rounded-md hover:bg-primary-700 transition-colors"
+                >
+                  <ArrowDownTrayIcon className="w-4 h-4 mr-2" />
+                  Download Template
+                </button>
+              </motion.div>
+            ))}
+          </div>
+          
           <h3 className="text-lg font-medium text-gray-900 mb-4">Template Guidelines</h3>
           
           <div className="space-y-4">
+            <div className="bg-blue-50 border border-blue-200 p-4 rounded-md mb-4">
+              <div className="flex items-start">
+                <DocumentTextIcon className="w-5 h-5 text-blue-500 mr-2 mt-0.5" />
+                <div>
+                  <h4 className="font-medium text-blue-800 mb-1">How to use templates:</h4>
+                  <ol className="text-sm text-blue-700 space-y-1 list-decimal list-inside">
+                    <li>Download the appropriate template above</li>
+                    <li>Fill in your data following the sample format</li>
+                    <li>Save the file and upload it using the form above</li>
+                    <li>The data will be automatically processed and added to your records</li>
+                  </ol>
+                </div>
+              </div>
+            </div>
+            
             <div className="bg-gray-50 p-4 rounded-md">
               <h4 className="font-medium text-gray-800 mb-2">Employee Expense Template</h4>
               <p className="text-sm text-gray-600">

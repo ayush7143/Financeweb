@@ -1,7 +1,7 @@
 const xlsx = require('xlsx');
 
 class ExcelService {
-    parseExcel(buffer) {
+    parseExcel(buffer, dataType) {
         const workbook = xlsx.read(buffer, { type: 'buffer' });
         const result = {};
 
@@ -10,31 +10,74 @@ class ExcelService {
             const sheet = workbook.Sheets[sheetName];
             const data = xlsx.utils.sheet_to_json(sheet);
             
-            // Clean and validate data
+            // Clean and validate data based on data type
             const cleanData = data.map(row => {
-                // Map Excel columns to model fields
-                const mappedRow = {
-                    employeeName: row['Employee Name'] || row['employeeName'],
-                    expenseType: row['Category'] || row['Expense Type'] || row['expenseType'],
-                    amountPaid: Number(row['Amount Paid'] || row['Amount'] || row['amountPaid'] || 0),
-                    date: this._parseExcelDate(row['Date'] || row['date']),
-                    status: (row['Status'] || row['status'] || 'Pending').toLowerCase(),
-                    remarks: row['Description'] || row['Remarks'] || row['remarks'] || ''
-                };
-
-                // Validate date
-                if (!(mappedRow.date instanceof Date) || isNaN(mappedRow.date.getTime())) {
-                    console.warn(`Invalid date found in row: ${JSON.stringify(row)}`);
-                    mappedRow.date = new Date(); // Set to current date if invalid
-                }
-
-                return mappedRow;
-            });
+                return this._mapRowToModel(row, dataType);
+            }).filter(row => row !== null);
 
             result[sheetName] = cleanData;
         });
 
         return result;
+    }
+
+    _mapRowToModel(row, dataType) {
+        try {
+            switch (dataType) {
+                case 'employee':
+                    return {
+                        employeeName: row['Employee Name'] || row['employeeName'],
+                        expenseType: row['Category'] || row['Expense Type'] || row['expenseType'],
+                        amountPaid: Number(row['Amount Paid'] || row['Amount'] || row['amountPaid'] || 0),
+                        date: this._parseExcelDate(row['Date'] || row['date']),
+                        status: (row['Status'] || row['status'] || 'Pending'),
+                        description: row['Description'] || row['Remarks'] || row['description'] || ''
+                    };
+                    
+                case 'salary':
+                    return {
+                        employeeName: row['Employee Name'] || row['employeeName'],
+                        department: row['Department'] || row['department'] || 'General',
+                        basicSalary: Number(row['Basic Salary'] || row['basicSalary'] || 0),
+                        allowances: Number(row['Allowances'] || row['allowances'] || 0),
+                        deductions: Number(row['Deductions'] || row['deductions'] || 0),
+                        amountPaid: Number(row['Net Salary'] || row['netSalary'] || row['amountPaid'] || 0),
+                        date: this._parseExcelDate(row['Date'] || row['date']),
+                        status: (row['Payment Status'] || row['status'] || 'Pending'),
+                        description: row['Description'] || row['Remarks'] || row['description'] || ''
+                    };
+                    
+                case 'vendor':
+                    return {
+                        vendorName: row['Vendor Name'] || row['vendorName'],
+                        gstNumber: row['GST Number'] || row['gstNumber'] || '',
+                        invoiceNumber: row['Invoice Number'] || row['invoiceNumber'],
+                        invoiceDate: this._parseExcelDate(row['Invoice Date'] || row['invoiceDate'] || row['date']),
+                        amountExclGST: Number(row['Amount'] || row['amountExclGST'] || 0),
+                        taxAmount: Number(row['Tax Amount'] || row['taxAmount'] || 0),
+                        amountInclGST: Number(row['Total Amount'] || row['amountInclGST'] || 0),
+                        status: (row['Payment Status'] || row['status'] || 'Pending'),
+                        remarks: row['Description'] || row['Remarks'] || row['remarks'] || ''
+                    };
+                    
+                case 'income':
+                    return {
+                        source: row['Source'] || row['source'],
+                        category: row['Category'] || row['category'] || 'General',
+                        amountReceived: Number(row['Amount Received'] || row['Amount'] || row['amountReceived'] || 0),
+                        date: this._parseExcelDate(row['Date'] || row['date']),
+                        paymentMode: row['Payment Mode'] || row['paymentMode'] || 'Bank Transfer',
+                        referenceNumber: row['Reference Number'] || row['referenceNumber'] || '',
+                        description: row['Description'] || row['Remarks'] || row['description'] || ''
+                    };
+                    
+                default:
+                    return null;
+            }
+        } catch (error) {
+            console.error('Error mapping row to model:', error);
+            return null;
+        }
     }
 
     _parseExcelDate(dateValue) {
@@ -99,15 +142,27 @@ class ExcelService {
         return new Date(year, month, day);
     }
 
-    validateData(data, type) {
+    validateData(data, dataType) {
         const validators = {
-            EmployeeExpense: row => row.employeeName && row.expenseType && row.amountPaid && row.date,
-            SalaryExpense: row => row.employeeName && row.department && row.salary && row.paymentDate,
-            VendorPayment: row => row.vendorName && row.invoiceNumber && row.amount && row.paymentDate,
-            Income: row => row.source && row.amount && row.date && row.category
+            employee: row => row.employeeName && row.expenseType && row.amountPaid && row.date,
+            salary: row => row.employeeName && row.department && row.amountPaid && row.date,
+            vendor: row => row.vendorName && row.invoiceNumber && row.amountInclGST && row.invoiceDate,
+            income: row => row.source && row.amountReceived && row.date && row.category
         };
 
-        return data.every(validators[type] || (() => false));
+        const validator = validators[dataType];
+        if (!validator) {
+            console.error(`No validator found for data type: ${dataType}`);
+            return false;
+        }
+
+        return data.every((row, index) => {
+            const isValid = validator(row);
+            if (!isValid) {
+                console.warn(`Row ${index + 1} failed validation:`, row);
+            }
+            return isValid;
+        });
     }
 }
 

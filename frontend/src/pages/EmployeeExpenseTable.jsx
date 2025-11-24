@@ -486,22 +486,39 @@ const EmployeeExpenseTable = () => {
                         )}
                       </div>
                     </th>
-                    <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Remarks
-                    </th>
                     <th 
                       scope="col" 
                       className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer"
                       onClick={() => handleSort('status')}
                     >
                       <div className="flex items-center">
-                        Status
+                        Approval Status
                         {sortField === 'status' && (
                           sortDirection === 'asc' 
                             ? <ArrowUpIcon className="ml-1 h-4 w-4" /> 
                             : <ArrowDownIcon className="ml-1 h-4 w-4" />
                         )}
                       </div>
+                    </th>
+                    <th 
+                      scope="col" 
+                      className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer"
+                      onClick={() => handleSort('paymentStatus')}
+                    >
+                      <div className="flex items-center">
+                        Payment Status
+                        {sortField === 'paymentStatus' && (
+                          sortDirection === 'asc' 
+                            ? <ArrowUpIcon className="ml-1 h-4 w-4" /> 
+                            : <ArrowDownIcon className="ml-1 h-4 w-4" />
+                        )}
+                      </div>
+                    </th>
+                    <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Paid Amount
+                    </th>
+                    <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Remarks
                     </th>
                     <th scope="col" className="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
                       Actions
@@ -525,17 +542,41 @@ const EmployeeExpenseTable = () => {
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                         ${(expense.amountPaid || expense.amount).toLocaleString()}
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 max-w-xs truncate">
-                        {expense.remarks || '-'}
-                      </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${
                           expense.status === 'Approved' 
                             ? 'bg-green-100 text-green-800' 
+                            : expense.status === 'Rejected'
+                            ? 'bg-red-100 text-red-800'
                             : 'bg-yellow-100 text-yellow-800'
                         }`}>
                           {expense.status}
                         </span>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${
+                          expense.paymentStatus === 'Fully Paid'
+                            ? 'bg-green-100 text-green-800'
+                            : expense.paymentStatus === 'Partially Paid'
+                            ? 'bg-yellow-100 text-yellow-800'
+                            : 'bg-gray-100 text-gray-800'
+                        }`}>
+                          {expense.paymentStatus || 'Not Paid'}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                        {expense.paymentStatus !== 'Not Paid' && expense.paidAmount 
+                          ? `$${expense.paidAmount.toLocaleString()}`
+                          : '-'
+                        }
+                        {expense.paymentStatus === 'Partially Paid' && (
+                          <div className="text-xs text-gray-500">
+                            of ${(expense.amountPaid || expense.amount || 0).toLocaleString()}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 max-w-xs truncate">
+                        {expense.remarks || '-'}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
                         <div className="flex items-center justify-center space-x-2">

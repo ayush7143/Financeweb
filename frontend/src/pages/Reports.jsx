@@ -17,6 +17,7 @@ const Reports = () => {
   const [loading, setLoading] = useState(true);
   const [fetching, setFetching] = useState(false); // Prevent simultaneous fetches
   const [error, setError] = useState(null);
+  const [showExportMenu, setShowExportMenu] = useState(false);
   const [reports, setReports] = useState({
     employeeExpenses: [],
     salaryExpenses: [],
@@ -216,6 +217,46 @@ const Reports = () => {
 
     // Generate Excel file
     XLSX.writeFile(wb, `Financial_Reports_${new Date().toISOString().split('T')[0]}.xlsx`);
+  };
+
+  const exportCompleteData = async (format = 'json') => {
+    try {
+      const startDate = filters.startDate || '';
+      const endDate = filters.endDate || '';
+      
+      const response = await fetch(`/api/reports/export-expenses?startDate=${startDate}&endDate=${endDate}&format=${format}`);
+      
+      if (!response.ok) {
+        throw new Error('Failed to export data');
+      }
+
+      if (format === 'csv') {
+        const csvData = await response.text();
+        const blob = new Blob([csvData], { type: 'text/csv' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `complete-expense-data-${new Date().toISOString().split('T')[0]}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      } else {
+        const jsonData = await response.json();
+        const blob = new Blob([JSON.stringify(jsonData, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `complete-expense-data-${new Date().toISOString().split('T')[0]}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+    } catch (error) {
+      console.error('Error exporting complete data:', error);
+      alert('Failed to export complete data. Please try again.');
+    }
   };
 
   // Update calculateTotal function to handle different amount fields
@@ -569,13 +610,46 @@ const Reports = () => {
               </span>
               <span className="font-semibold tracking-wide">Refresh</span>
             </button>
-            <button
-              onClick={exportToExcel}
-              className="flex items-center px-3 py-2 bg-primary-600 text-white rounded-md hover:bg-primary-700 transition-colors"
-            >
-              <ArrowDownTrayIcon className="h-5 w-5 mr-2" />
-              Export
-            </button>
+            <div className="relative">
+              <button
+                onClick={() => setShowExportMenu(!showExportMenu)}
+                className="flex items-center px-3 py-2 bg-primary-600 text-white rounded-md hover:bg-primary-700 transition-colors"
+              >
+                <ArrowDownTrayIcon className="h-5 w-5 mr-2" />
+                Export
+              </button>
+              {showExportMenu && (
+                <div className="absolute right-0 mt-2 w-48 bg-white rounded-md shadow-lg z-10">
+                  <button
+                    onClick={() => {
+                      exportToExcel();
+                      setShowExportMenu(false);
+                    }}
+                    className="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                  >
+                    Export Current View (Excel)
+                  </button>
+                  <button
+                    onClick={() => {
+                      exportCompleteData('json');
+                      setShowExportMenu(false);
+                    }}
+                    className="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                  >
+                    Complete Expense Dump (JSON)
+                  </button>
+                  <button
+                    onClick={() => {
+                      exportCompleteData('csv');
+                      setShowExportMenu(false);
+                    }}
+                    className="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                  >
+                    Complete Expense Dump (CSV)
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>

@@ -35,14 +35,21 @@ const VendorPaymentForm = ({ payment, onSubmit: onFormSubmit, onCancel, showForm
     invoiceDate: '',
     vendorName: '',
     invoiceNumber: '',
+    gstNumber: '',
+    expenseType: '',
+    originalCurrency: 'INR',
+    originalAmountExclGST: '',
+    originalAmountInclGST: '',
+    originalIGST: '',
+    originalCGST: '',
     amountExclGST: '',
     gst: '',
     cgst: '',
     igst: '',
     amountInclGST: '',
-    paymentMethod: '',
+    exchangeRate: 1,
     status: 'Pending',
-    description: ''
+    remarks: ''
   });
   
   const [loading, setLoading] = useState(false);
@@ -50,6 +57,9 @@ const VendorPaymentForm = ({ payment, onSubmit: onFormSubmit, onCancel, showForm
   const [success, setSuccess] = useState('');
   const [payments, setPayments] = useState([]);
   const [showFormState, setShowFormState] = useState(initialShowForm);
+  const [currencies, setCurrencies] = useState([]);
+  const [expenseTypes, setExpenseTypes] = useState([]);
+  const [exchangeRates, setExchangeRates] = useState({});
   
   useEffect(() => {
     if (id) {
@@ -62,6 +72,8 @@ const VendorPaymentForm = ({ payment, onSubmit: onFormSubmit, onCancel, showForm
       });
     }
     loadPayments();
+    loadCurrencies();
+    loadExpenseTypes();
   }, [id, payment]);
   
   const loadPayments = async () => {
@@ -71,6 +83,26 @@ const VendorPaymentForm = ({ payment, onSubmit: onFormSubmit, onCancel, showForm
     } catch (error) {
       console.error('Error loading payments:', error);
       setPayments([]);
+    }
+  };
+
+  const loadCurrencies = async () => {
+    try {
+      const response = await axios.get('/api/vendor-payments/currencies');
+      setCurrencies(response.data || []);
+    } catch (error) {
+      console.error('Error loading currencies:', error);
+      setCurrencies([{ code: 'INR', name: 'Indian Rupee', symbol: '₹' }]);
+    }
+  };
+
+  const loadExpenseTypes = async () => {
+    try {
+      const response = await axios.get('/api/vendor-payments/expense-types');
+      setExpenseTypes(response.data || []);
+    } catch (error) {
+      console.error('Error loading expense types:', error);
+      setExpenseTypes(['Office Supplies', 'Marketing', 'Travel', 'Utilities', 'Rent', 'Equipment', 'Software/Licenses', 'Professional Services', 'Insurance', 'Maintenance', 'Other']);
     }
   };
   
@@ -128,6 +160,18 @@ const VendorPaymentForm = ({ payment, onSubmit: onFormSubmit, onCancel, showForm
     }
   };
 
+  const fetchExchangeRate = async (fromCurrency, toCurrency = 'INR') => {
+    if (fromCurrency === toCurrency) return 1;
+    try {
+      // You can replace this with your preferred exchange rate API
+      const response = await axios.get(`https://api.exchangerate-api.com/v4/latest/${fromCurrency}`);
+      return response.data.rates[toCurrency] || 1;
+    } catch (error) {
+      console.warn('Failed to fetch exchange rate, using default:', error);
+      return exchangeRates[fromCurrency] || 1;
+    }
+  };
+
   const calculateGST = (amount) => {
     if (!amount) return { gst: '0.00', cgst: '0.00', igst: '0.00', total: '0.00' };
     
@@ -140,17 +184,71 @@ const VendorPaymentForm = ({ payment, onSubmit: onFormSubmit, onCancel, showForm
     return { gst, cgst, igst, total };
   };
 
-  const handleAmountChange = (e) => {
+  const convertAmounts = async (currency, originalAmountExcl, originalAmountIncl, originalIGST, originalCGST) => {
+    if (currency === 'INR') {
+      return {
+        amountExclGST: originalAmountExcl,
+        amountInclGST: originalAmountIncl,
+        IGST: originalIGST,
+        CGST: originalCGST,
+        exchangeRate: 1
+      };
+    }
+
+    const rate = await fetchExchangeRate(currency, 'INR');
+    return {
+      amountExclGST: (parseFloat(originalAmountExcl || 0) * rate).toFixed(2),
+      amountInclGST: (parseFloat(originalAmountIncl || 0) * rate).toFixed(2),
+      IGST: (parseFloat(originalIGST || 0) * rate).toFixed(2),
+      CGST: (parseFloat(originalCGST || 0) * rate).toFixed(2),
+      exchangeRate: rate
+    };
+  };
+
+  const handleCurrencyChange = async (e) => {
+    const currency = e.target.value;
+    setFormData(prev => ({ ...prev, originalCurrency: currency }));
+    
+    if (formData.originalAmountExclGST) {
+      const { gst, cgst, igst, total } = calculateGST(formData.originalAmountExclGST);
+      const converted = await convertAmounts(
+        currency,
+        formData.originalAmountExclGST,
+        total,
+        igst,
+        cgst
+      );
+      
+      setFormData(prev => ({
+        ...prev,
+        originalCurrency: currency,
+        originalAmountInclGST: total,
+        originalIGST: igst,
+        originalCGST: cgst,
+        ...converted
+      }));
+    }
+  };
+
+  const handleAmountChange = async (e) => {
     const { value } = e.target;
     const { gst, cgst, igst, total } = calculateGST(value);
     
+    const converted = await convertAmounts(
+      formData.originalCurrency,
+      value,
+      total,
+      igst,
+      cgst
+    );
+    
     setFormData(prev => ({
       ...prev,
-      amountExclGST: value,
-      gst,
-      cgst,
-      igst,
-      amountInclGST: total
+      originalAmountExclGST: value,
+      originalAmountInclGST: total,
+      originalIGST: igst,
+      originalCGST: cgst,
+      ...converted
     }));
   };
 
@@ -268,11 +366,14 @@ const VendorPaymentForm = ({ payment, onSubmit: onFormSubmit, onCancel, showForm
                 </div>
                 <div className="flex gap-2">
                   <select
-                    {...register('vendorName', { required: true })}
+                    name="vendorName"
+                    value={formData.vendorName}
+                    onChange={handleChange}
                     className={`${inputStyles} pl-10`}
+                    required
                   >
                     <option value="">Select vendor</option>
-                    {vendors.map((vendor) => (
+                    {vendors && vendors.map((vendor) => (
                       <option key={vendor._id} value={vendor.name}>
                         {vendor.name}
                       </option>
@@ -310,22 +411,83 @@ const VendorPaymentForm = ({ payment, onSubmit: onFormSubmit, onCancel, showForm
                 />
               </div>
             </div>
-            
-            {/* Amount Field */}
+
+            {/* GST Number Field */}
             <div>
-              <label htmlFor="amountExclGST" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Amount (Excl. GST)
+              <label htmlFor="gstNumber" className={labelStyles}>
+                GST Number
+              </label>
+              <input
+                type="text"
+                id="gstNumber"
+                name="gstNumber"
+                value={formData.gstNumber}
+                onChange={handleChange}
+                className={inputStyles}
+                placeholder="GST registration number"
+              />
+            </div>
+
+            {/* Expense Type Field */}
+            <div>
+              <label htmlFor="expenseType" className={labelStyles}>
+                Expense Type
+              </label>
+              <select
+                id="expenseType"
+                name="expenseType"
+                value={formData.expenseType}
+                onChange={handleChange}
+                className={selectStyles}
+                required
+              >
+                <option value="">Select expense type</option>
+                {expenseTypes.map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Currency Field */}
+            <div>
+              <label htmlFor="originalCurrency" className={labelStyles}>
+                Currency
+              </label>
+              <select
+                id="originalCurrency"
+                name="originalCurrency"
+                value={formData.originalCurrency}
+                onChange={handleCurrencyChange}
+                className={selectStyles}
+                required
+              >
+                {currencies.map((currency) => (
+                  <option key={currency.code} value={currency.code}>
+                    {currency.code} - {currency.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            
+            {/* Original Amount Field */}
+            <div>
+              <label htmlFor="originalAmountExclGST" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                Amount (Excl. GST) - {formData.originalCurrency}
               </label>
               <div className="relative mt-1">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <span className="text-gray-500 text-sm ml-1">{settings.currencySymbol}</span>
+                  <span className="text-gray-500 text-sm ml-1">
+                    {currencies.find(c => c.code === formData.originalCurrency)?.symbol || formData.originalCurrency}
+                  </span>
                 </div>
                 <input
                   type="number"
-                  id="amount"
-                  name="amount"
-                  value={formData.amount}
-                  onChange={handleChange}
+                  id="originalAmountExclGST"
+                  name="originalAmountExclGST"
+                  value={formData.originalAmountExclGST}
+                  onChange={handleAmountChange}
                   required
                   min="0"
                   step="0.01"
@@ -335,99 +497,85 @@ const VendorPaymentForm = ({ payment, onSubmit: onFormSubmit, onCancel, showForm
               </div>
             </div>
 
-            {/* GST Field (Auto-calculated) */}
-            <div>
-              <label htmlFor="gst" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                GST (18%)
-              </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <span className="text-gray-500">{settings.currency}</span>
+            {/* INR Amount Field (Auto-calculated) */}
+            {formData.originalCurrency !== 'INR' && (
+              <div>
+                <label htmlFor="amountExclGST" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  INR Amount (Excl. GST) - Rate: {formData.exchangeRate}
+                </label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                    <span className="text-gray-500">₹</span>
+                  </div>
+                  <input
+                    type="text"
+                    id="amountExclGST"
+                    name="amountExclGST"
+                    value={formData.amountExclGST}
+                    readOnly
+                    className="pl-10 w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-50 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                  />
                 </div>
-                <input
-                  type="text"
-                  id="gst"
-                  name="gst"
-                  value={formData.gst}
-                  readOnly
-                  className="pl-10 w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-50 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
-                />
               </div>
-            </div>
+            )}
 
-            {/* CGST Field (Auto-calculated) */}
+            {/* Original Total Amount */}
             <div>
-              <label htmlFor="cgst" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                CGST (9%)
+              <label htmlFor="originalAmountInclGST" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                Total Amount (Incl. GST) - {formData.originalCurrency}
               </label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <span className="text-gray-500">{settings.currency}</span>
+                  <span className="text-gray-500">
+                    {currencies.find(c => c.code === formData.originalCurrency)?.symbol || formData.originalCurrency}
+                  </span>
                 </div>
                 <input
                   type="text"
-                  id="cgst"
-                  name="cgst"
-                  value={formData.cgst}
-                  readOnly
-                  className="pl-10 w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-50 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
-                />
-              </div>
-            </div>
-
-            {/* IGST Field (Auto-calculated) */}
-            <div>
-              <label htmlFor="igst" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                IGST (9%)
-              </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <span className="text-gray-500">{settings.currency}</span>
-                </div>
-                <input
-                  type="text"
-                  id="igst"
-                  name="igst"
-                  value={formData.igst}
-                  readOnly
-                  className="pl-10 w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-50 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
-                />
-              </div>
-            </div>
-
-            {/* Total Amount Field (Auto-calculated) */}
-            <div>
-              <label htmlFor="amountInclGST" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Total Amount (Incl. GST)
-              </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <span className="text-gray-500">{settings.currency}</span>
-                </div>
-                <input
-                  type="text"
-                  id="amountInclGST"
-                  name="amountInclGST"
-                  value={formData.amountInclGST}
+                  id="originalAmountInclGST"
+                  name="originalAmountInclGST"
+                  value={formData.originalAmountInclGST}
                   readOnly
                   className="pl-10 w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-50 dark:bg-gray-700 dark:border-gray-600 dark:text-white font-medium"
                 />
               </div>
             </div>
+
+            {/* INR Total Amount */}
+            {formData.originalCurrency !== 'INR' && (
+              <div>
+                <label htmlFor="amountInclGST" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  INR Total Amount (Incl. GST)
+                </label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                    <span className="text-gray-500">₹</span>
+                  </div>
+                  <input
+                    type="text"
+                    id="amountInclGST"
+                    name="amountInclGST"
+                    value={formData.amountInclGST}
+                    readOnly
+                    className="pl-10 w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-50 dark:bg-gray-700 dark:border-gray-600 dark:text-white font-medium"
+                  />
+                </div>
+              </div>
+            )}
             
-            {/* Description Field */}
+            {/* Remarks Field */}
             <div className="md:col-span-2">
-              <label htmlFor="description" className={labelStyles}>
-                Description
+              <label htmlFor="remarks" className={labelStyles}>
+                Remarks
               </label>
               <textarea
-                id="description"
-                name="description"
-                value={formData.description}
+                id="remarks"
+                name="remarks"
+                value={formData.remarks}
                 onChange={handleChange}
                 className={inputStyles}
                 rows="3"
-                required
+                placeholder="Additional notes or comments"
               />
             </div>
             
@@ -520,13 +668,14 @@ const VendorPaymentForm = ({ payment, onSubmit: onFormSubmit, onCancel, showForm
             <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
               <thead className="bg-gray-50 dark:bg-gray-700">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider w-1/7">Date</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider w-1/7">Vendor</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider w-1/7">Invoice</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider w-1/7">Amount</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider w-1/7">Status</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider w-1/7">Description</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider w-1/7">Actions</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Date</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Vendor</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Invoice</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Expense Type</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Original Amount</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">INR Amount</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Status</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Actions</th>
                 </tr>
               </thead>
               <tbody className="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
@@ -547,8 +696,20 @@ const VendorPaymentForm = ({ payment, onSubmit: onFormSubmit, onCancel, showForm
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white">
                       {payment.invoiceNumber || '-'}
                     </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white">
+                      {payment.expenseType || '-'}
+                    </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white font-medium">
-                      {formatAmount(payment.amountInclGST)}
+                      <div className="text-xs text-gray-500">
+                        {payment.originalCurrency || 'INR'}
+                      </div>
+                      {currencies.find(c => c.code === (payment.originalCurrency || 'INR'))?.symbol || (payment.originalCurrency || 'INR')} {(payment.originalAmountInclGST || payment.amountInclGST || 0).toLocaleString()}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white font-medium">
+                      <div className="text-xs text-gray-500">
+                        {payment.originalCurrency !== 'INR' ? `Rate: ${payment.exchangeRate || 1}` : ''}
+                      </div>
+                      ₹ {(payment.amountInclGST || 0).toLocaleString()}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white">
                       <span className={`px-2 py-1 text-xs font-medium rounded-full ${
@@ -560,11 +721,6 @@ const VendorPaymentForm = ({ payment, onSubmit: onFormSubmit, onCancel, showForm
                       }`}>
                         {payment.status || 'Pending'}
                       </span>
-                    </td>
-                    <td className="px-6 py-4 text-sm text-gray-900 dark:text-white">
-                      <div className="max-w-xs truncate" title={payment.description || '-'}>
-                        {payment.description || '-'}
-                      </div>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
                       <div className="flex space-x-2">

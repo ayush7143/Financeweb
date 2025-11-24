@@ -89,10 +89,19 @@ const SalaryExpensePage = () => {
                     Employee Name
                   </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Department
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Month
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Amount Paid
                   </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Remarks
+                    Status
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Notes
                   </th>
                   <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Actions
@@ -102,13 +111,13 @@ const SalaryExpensePage = () => {
               <tbody className="bg-white divide-y divide-gray-200">
                 {loading ? (
                   <tr>
-                    <td colSpan="5" className="px-6 py-4 text-center">
+                    <td colSpan="8" className="px-6 py-4 text-center">
                       Loading...
                     </td>
                   </tr>
                 ) : expenses.length === 0 ? (
                   <tr>
-                    <td colSpan="5" className="px-6 py-4 text-center">
+                    <td colSpan="8" className="px-6 py-4 text-center">
                       No salary expenses found
                     </td>
                   </tr>
@@ -119,13 +128,28 @@ const SalaryExpensePage = () => {
                         {new Date(expense.date).toLocaleDateString()}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
-                        {expense.employeeName}
+                        {expense.employeeName || 'N/A'}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        {expense.department || 'N/A'}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        {expense.month || 'N/A'}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         {formatCurrency(expense.amountPaid)}
                       </td>
-                      <td className="px-6 py-4">
-                        {expense.remarks}
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${
+                          expense.status === 'Paid' ? 'bg-green-100 text-green-800' :
+                          expense.status === 'Cancelled' ? 'bg-red-100 text-red-800' :
+                          'bg-yellow-100 text-yellow-800'
+                        }`}>
+                          {expense.status || 'Pending'}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 max-w-xs truncate">
+                        {expense.notes || expense.remarks || 'N/A'}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                         <button

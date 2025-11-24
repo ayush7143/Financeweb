@@ -89,7 +89,10 @@ const VendorPaymentPage = () => {
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Date</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Vendor</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Invoice</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Amount</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Amount (Excl. GST)</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">GST</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Total Amount</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Payment Method</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
                   <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
                 </tr>
@@ -97,13 +100,13 @@ const VendorPaymentPage = () => {
               <tbody className="bg-white divide-y divide-gray-200">
                 {loading ? (
                   <tr>
-                    <td colSpan="6" className="px-6 py-4 text-center">
+                    <td colSpan="9" className="px-6 py-4 text-center">
                       Loading...
                     </td>
                   </tr>
                 ) : payments.length === 0 ? (
                   <tr>
-                    <td colSpan="6" className="px-6 py-4 text-center">
+                    <td colSpan="9" className="px-6 py-4 text-center">
                       No vendor payments found
                     </td>
                   </tr>
@@ -114,13 +117,24 @@ const VendorPaymentPage = () => {
                         {new Date(payment.invoiceDate).toLocaleDateString()}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
-                        {payment.vendorName}
+                        {payment.vendorName || 'N/A'}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
-                        {payment.invoiceNumber}
+                        {payment.invoiceNumber || 'N/A'}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
+                        {formatCurrency(payment.amountExclGST || 0)}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <div className="text-xs\">\n                          <div>CGST: {formatCurrency(payment.CGST || payment.cgst || 0)}</div>\n                          <div>IGST: {formatCurrency(payment.IGST || payment.igst || 0)}</div>\n                        </div>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap font-semibold">
                         {formatCurrency(payment.amountInclGST)}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <span className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-gray-100 text-gray-800">
+                          {payment.paymentMethod || 'N/A'}
+                        </span>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <span className={`px-2 py-1 text-xs font-medium rounded-full ${
@@ -128,7 +142,7 @@ const VendorPaymentPage = () => {
                           payment.status === 'Pending' ? 'bg-yellow-100 text-yellow-800' :
                           'bg-red-100 text-red-800'
                         }`}>
-                          {payment.status}
+                          {payment.status || 'Pending'}
                         </span>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">

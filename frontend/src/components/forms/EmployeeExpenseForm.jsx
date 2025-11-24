@@ -32,7 +32,11 @@ const EmployeeExpenseForm = ({ expense, onSubmit: onFormSubmit, onCancel, showFo
     amountPaid: '',
     date: '',
     status: 'Pending',
-    description: ''
+    paymentStatus: 'Not Paid',
+    paidAmount: '',
+    paymentDate: '',
+    paymentMethod: '',
+    remarks: ''
   });
   
   const [loading, setLoading] = useState(false);
@@ -269,7 +273,7 @@ const EmployeeExpenseForm = ({ expense, onSubmit: onFormSubmit, onCancel, showFo
           {/* Status Field */}
           <div>
             <label htmlFor="status" className={labelStyles}>
-              Status
+              Approval Status
             </label>
             <select
               id="status"
@@ -283,21 +287,111 @@ const EmployeeExpenseForm = ({ expense, onSubmit: onFormSubmit, onCancel, showFo
               <option value="Rejected">Rejected</option>
             </select>
           </div>
+
+          {/* Payment Status Field */}
+          <div>
+            <label htmlFor="paymentStatus" className={labelStyles}>
+              Payment Status
+            </label>
+            <select
+              id="paymentStatus"
+              name="paymentStatus"
+              value={formData.paymentStatus}
+              onChange={handleChange}
+              className={selectStyles}
+            >
+              <option value="Not Paid">Not Paid</option>
+              <option value="Partially Paid">Partially Paid</option>
+              <option value="Fully Paid">Fully Paid</option>
+            </select>
+          </div>
+
+          {/* Paid Amount Field */}
+          {(formData.paymentStatus === 'Partially Paid' || formData.paymentStatus === 'Fully Paid') && (
+            <div>
+              <label htmlFor="paidAmount" className={labelStyles}>
+                Paid Amount
+              </label>
+              <div className="relative mt-1">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                  <span className="text-gray-500 text-sm ml-1">{settings.currencySymbol}</span>
+                </div>
+                <input
+                  type="number"
+                  id="paidAmount"
+                  name="paidAmount"
+                  value={formData.paidAmount}
+                  onChange={handleChange}
+                  min="0"
+                  step="0.01"
+                  max={formData.amountPaid}
+                  className={`${inputStyles} pl-8`}
+                  placeholder="0.00"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Payment Date Field */}
+          {formData.paymentStatus !== 'Not Paid' && (
+            <div>
+              <label htmlFor="paymentDate" className={labelStyles}>
+                Payment Date
+              </label>
+              <div className="relative">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                  <CalendarIcon className="h-5 w-5 text-gray-400" />
+                </div>
+                <input
+                  type="date"
+                  id="paymentDate"
+                  name="paymentDate"
+                  value={formData.paymentDate}
+                  onChange={handleChange}
+                  className={`${inputStyles} pl-10`}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Payment Method Field */}
+          {formData.paymentStatus !== 'Not Paid' && (
+            <div>
+              <label htmlFor="paymentMethod" className={labelStyles}>
+                Payment Method
+              </label>
+              <select
+                id="paymentMethod"
+                name="paymentMethod"
+                value={formData.paymentMethod}
+                onChange={handleChange}
+                className={selectStyles}
+              >
+                <option value="">Select payment method</option>
+                <option value="Cash">Cash</option>
+                <option value="Bank Transfer">Bank Transfer</option>
+                <option value="Cheque">Cheque</option>
+                <option value="UPI">UPI</option>
+                <option value="Credit Card">Credit Card</option>
+                <option value="Debit Card">Debit Card</option>
+              </select>
+            </div>
+          )}
         </div>
 
-        {/* Description Field */}
+        {/* Remarks Field */}
         <div>
-          <label htmlFor="description" className={labelStyles}>
-            Description
+          <label htmlFor="remarks" className={labelStyles}>
+            Remarks
           </label>
           <textarea
-            id="description"
-            name="description"
-            value={formData.description}
+            id="remarks"
+            name="remarks"
+            value={formData.remarks}
             onChange={handleChange}
             rows="4"
             className={inputStyles}
-            placeholder="Description of the expense"
+            placeholder="Additional notes or comments about the expense"
           ></textarea>
         </div>
 

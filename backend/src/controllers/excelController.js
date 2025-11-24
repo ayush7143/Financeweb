@@ -10,11 +10,15 @@ const handleExcelUpload = async (req, res) => {
             return res.status(400).json({ error: 'No file uploaded' });
         }
 
-        const parsedData = excelService.parseExcel(req.file.buffer);
-        const results = { success: [], errors: [] };
-
         // Get the data type from request
         const dataType = req.body.dataType;
+        
+        if (!dataType) {
+            return res.status(400).json({ error: 'Data type is required' });
+        }
+
+        const parsedData = excelService.parseExcel(req.file.buffer, dataType);
+        const results = { success: [], errors: [] };
         
         if (!dataType) {
             return res.status(400).json({ error: 'Data type is required' });
@@ -45,7 +49,7 @@ const handleExcelUpload = async (req, res) => {
 
             try {
                 // Validate data
-                if (excelService.validateData(data, Model.modelName)) {
+                if (excelService.validateData(data, dataType)) {
                     await Model.insertMany(data);
                     results.success.push(`Successfully imported ${data.length} records to ${Model.modelName}`);
                 } else {

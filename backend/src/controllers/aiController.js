@@ -4,7 +4,19 @@ const SalaryExpense = require("../models/SalaryExpense");
 const VendorPayment = require("../models/VendorPayment");
 const Income = require("../models/Income");
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+// Initialize OpenAI client only if API key is available
+let openai = null;
+if (process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY.trim() !== '' && process.env.OPENAI_API_KEY !== 'your-openai-api-key-here') {
+  try {
+    openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    console.log('OpenAI client initialized successfully');
+  } catch (error) {
+    console.warn('Failed to initialize OpenAI client:', error.message);
+    openai = null;
+  }
+} else {
+  console.log('OpenAI API key not configured - AI features will be disabled');
+}
 
 // Helper: Summarize financials
 async function getFinancialSummary() {
@@ -29,6 +41,14 @@ async function getFinancialSummary() {
 // POST /api/ai/ask
 exports.askAI = async (req, res) => {
   try {
+    // Check if OpenAI is available
+    if (!openai) {
+      return res.status(503).json({ 
+        error: 'AI service is not available. OpenAI API key is not configured.',
+        message: 'Please configure your OpenAI API key in the environment variables to use AI features.'
+      });
+    }
+
     const isStream = req.method === 'GET' || req.query.stream === 'true';
     const message = isStream ? req.query.message : req.body.message;
     let history = isStream ? req.query.history : req.body.history;
@@ -124,18 +144,36 @@ ${recentIncome || 'None'}
 
 // GET/POST /api/ai/categorization
 exports.categorizeExpenses = async (req, res) => {
+  if (!openai) {
+    return res.status(503).json({ 
+      error: 'AI service is not available. OpenAI API key is not configured.',
+      message: 'Please configure your OpenAI API key to use expense categorization features.'
+    });
+  }
   // Placeholder: implement actual categorization logic or call service
   res.json({ message: "Expense categorization endpoint (not yet implemented)" });
 };
 
 // GET /api/ai/forecast
 exports.getForecast = async (req, res) => {
+  if (!openai) {
+    return res.status(503).json({ 
+      error: 'AI service is not available. OpenAI API key is not configured.',
+      message: 'Please configure your OpenAI API key to use forecasting features.'
+    });
+  }
   // Placeholder: implement actual forecasting logic or call service
   res.json({ message: "Expense forecasting endpoint (not yet implemented)" });
 };
 
 // PUT /api/ai/categorization
 exports.updateCategorization = async (req, res) => {
+  if (!openai) {
+    return res.status(503).json({ 
+      error: 'AI service is not available. OpenAI API key is not configured.',
+      message: 'Please configure your OpenAI API key to use categorization features.'
+    });
+  }
   // Placeholder: implement actual update logic
   res.json({ message: "Update categorization endpoint (not yet implemented)" });
 };
