@@ -129,6 +129,24 @@ export function createApp() {
   app.use('/api/v1/users/:userId/password-reset', passwordResetLimiter);
   app.use('/api/v1/users/:userId/force-password-reset', passwordResetLimiter);
 
+  app.get('/', (_req, res) => {
+    res.json({
+      success: true,
+      data: { service: 'FinCore Enterprise API', status: 'running', apiBase: '/api/v1' },
+    });
+  });
+
+  app.get('/favicon.ico', (_req, res) => {
+    res.status(204).end();
+  });
+
+  app.get('/api/v1', (_req, res) => {
+    res.json({
+      success: true,
+      data: { status: 'ready', version: '2.0.0', health: '/api/v1/health' },
+    });
+  });
+
   app.get('/api/v1/health', (_req, res) => {
     res.json({ success: true, data: { status: 'healthy', version: '2.0.0' } });
   });

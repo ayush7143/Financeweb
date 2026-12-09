@@ -1,6 +1,14 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 
-const BASE_URL = import.meta.env.VITE_API_URL || '';
+function normalizeApiOrigin(rawUrl?: string): string {
+  if (!rawUrl) return '';
+  return rawUrl
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/api(\/v1)?$/i, '');
+}
+
+const BASE_URL = normalizeApiOrigin(import.meta.env.VITE_API_URL);
 
 export const apiClient = axios.create({
   baseURL: `${BASE_URL}/api/v1`,
@@ -131,7 +139,34 @@ apiClient.interceptors.response.use(
 
 export function extractErrorMessage(err: unknown, fallback = 'Request failed'): string {
   if (axios.isAxiosError(err)) {
-    const data = err.response?.data as { error?: { message?: string }; message?: string } | undefined;
+    const data = err.response?.data as
+      | {
+          error?: {
+            message?: string;
+            details?: Record<string, string[] | string | unknown>;
+          };
+          message?: string;
+        }
+      | undefined;
+
+    const details = data?.error?.details;
+    if (details && typeof details === 'object' && !Array.isArray(details)) {
+      const fieldMessages = Object.entries(details).flatMap(([field, msgs]) => {
+        if (Array.isArray(msgs)) {
+          return msgs
+            .filter((m): m is string => typeof m === 'string' && m.trim().length > 0)
+            .map((m) => `${field}: ${m}`);
+        }
+        if (typeof msgs === 'string' && msgs.trim().length > 0) {
+          return [`${field}: ${msgs}`];
+        }
+        return [];
+      });
+      if (fieldMessages.length > 0) {
+        return fieldMessages.join(' • ');
+      }
+    }
+
     return data?.error?.message || data?.message || err.message || fallback;
   }
   if (err instanceof Error) return err.message;

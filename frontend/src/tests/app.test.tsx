@@ -20,6 +20,9 @@ import { SubmitButton, ActionButton } from '../components/ui/FormControls';
 import { Modal } from '../components/ui/Modal';
 import { AnimatedTabs, HoverSlideLink } from '../components/motion/MotionPrimitives';
 import { LoginPage } from '../pages/LoginPage';
+import { RegisterPage } from '../pages/RegisterPage';
+import { extractErrorMessage } from '../api/client';
+import { AxiosError } from 'axios';
 import { AppShell } from '../components/layout/AppShell';
 import { QuickActionsPalette } from '../components/layout/QuickActionsPalette';
 import { ForcedPasswordChangeScreen } from '../components/auth/ForcedPasswordChangeScreen';
@@ -45,6 +48,7 @@ const mockShowToast = vi.fn();
 const mockSwitchOrganization = vi.fn();
 const mockLogout = vi.fn();
 const mockLogin = vi.fn();
+const mockRegister = vi.fn().mockResolvedValue(undefined);
 const mockHasPermission = (p: string | string[]) => {
   const list = Array.isArray(p) ? p : [p];
   return list.includes('expenses:read') || list.includes('expenses:create');
@@ -105,6 +109,7 @@ vi.mock('../context/AuthContext', () => ({
     refreshProfile: mockRefreshProfile,
     logout: mockLogout,
     login: mockLogin,
+    register: mockRegister,
     hasPermission: mockHasPermission,
   }),
 }));
@@ -676,5 +681,78 @@ describe('Enterprise UI Components', () => {
     const disBtn = screen.getByRole('button', { name: /Suspended Delete/i });
     expect(disBtn).toBeDisabled();
     expect(disBtn.querySelector('.hover-slide-text')).toBeNull();
+  });
+
+  it('extractErrorMessage surfaces field-level Zod validation details cleanly', () => {
+    const axiosErr = new AxiosError('Request failed with status code 400');
+    axiosErr.response = {
+      status: 400,
+      statusText: 'Bad Request',
+      headers: {},
+      config: {} as never,
+      data: {
+        success: false,
+        error: {
+          code: 'BAD_REQUEST',
+          message: 'Validation failed',
+          details: {
+            password: ['Password must include a lowercase letter'],
+            email: ['Please enter a valid email address'],
+          },
+        },
+      },
+    };
+
+    const msg = extractErrorMessage(axiosErr);
+    expect(msg).toContain('password: Password must include a lowercase letter');
+    expect(msg).toContain('email: Please enter a valid email address');
+  });
+
+  it('RegisterPage validates fields client-side, submits trimmed payload, and renders backend rejection errors', async () => {
+    mockRegister.mockClear();
+
+    render(
+      <MemoryRouter>
+        <MotionConfig reducedMotion="always">
+          <RegisterPage />
+        </MotionConfig>
+      </MemoryRouter>
+    );
+
+    const submit = screen.getByRole('button', { name: /Create Account/i });
+
+    // Weak password missing lowercase blocked with specific message
+    fireEvent.change(screen.getByLabelText(/Full Name/i), { target: { value: '  Aarav Mehta  ' } });
+    fireEvent.change(screen.getByLabelText(/Work Email/i), { target: { value: 'Aarav@Acme.dev' } });
+    fireEvent.change(screen.getByLabelText(/Organization Name/i), { target: { value: '  Acme Ltd  ' } });
+    fireEvent.change(screen.getByLabelText(/^Password/i, { selector: 'input' }), { target: { value: 'PASSWORD123' } });
+    fireEvent.change(screen.getByLabelText(/Confirm Password/i, { selector: 'input' }), { target: { value: 'PASSWORD123' } });
+    fireEvent.click(submit);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/lowercase letter/i);
+    expect(mockRegister).not.toHaveBeenCalled();
+
+    // Valid password submits normalized payload
+    fireEvent.change(screen.getByLabelText(/^Password/i, { selector: 'input' }), { target: { value: 'Password123' } });
+    fireEvent.change(screen.getByLabelText(/Confirm Password/i, { selector: 'input' }), { target: { value: 'Password123' } });
+    await act(async () => {
+      fireEvent.click(submit);
+    });
+
+    await waitFor(() => {
+      expect(mockRegister).toHaveBeenCalledWith({
+        name: 'Aarav Mehta',
+        email: 'aarav@acme.dev',
+        password: 'Password123',
+        organizationName: 'Acme Ltd',
+      });
+    });
+
+    // Backend duplicate email rejection surfaced cleanly
+    mockRegister.mockRejectedValueOnce(new Error('An account with this email already exists'));
+    await act(async () => {
+      fireEvent.click(submit);
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('An account with this email already exists');
   });
 });

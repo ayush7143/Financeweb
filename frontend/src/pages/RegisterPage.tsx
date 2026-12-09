@@ -1,13 +1,21 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Building2, Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
+import { Building2, Check, Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { API_BASE_URL } from '../api/client';
+import { authService } from '../api/services';
 import { AuthSplitLayout } from '../components/auth/AuthSplitLayout';
 import { SubmitButton } from '../components/ui/FormControls';
 import { HoverSlideLink } from '../components/motion/MotionPrimitives';
+
+const PASSWORD_RULES = [
+  { id: 'length', label: '8+ chars', test: (v: string) => v.length >= 8 },
+  { id: 'upper', label: 'Uppercase', test: (v: string) => /[A-Z]/.test(v) },
+  { id: 'lower', label: 'Lowercase', test: (v: string) => /[a-z]/.test(v) },
+  { id: 'number', label: 'Number', test: (v: string) => /[0-9]/.test(v) },
+];
 
 export const RegisterPage: React.FC = () => {
   const { register } = useAuth();
@@ -22,24 +30,70 @@ export const RegisterPage: React.FC = () => {
     confirmPassword: '',
   });
   const [showPassword, setShowPassword] = useState(false);
+  const [googleEnabled, setGoogleEnabled] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    authService
+      .config()
+      .then((res) => {
+        if (typeof res.data?.data?.googleEnabled === 'boolean') {
+          setGoogleEnabled(res.data.data.googleEnabled);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
     setError('');
+
+    const trimmedName = form.name.trim();
+    const trimmedEmail = form.email.trim().toLowerCase();
+    const trimmedOrg = form.organizationName.trim();
+
+    if (trimmedName.length < 2) {
+      setError('Full name must be at least 2 characters');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError('Please enter a valid email address');
+      return;
+    }
+    if (trimmedOrg.length < 2) {
+      setError('Organization name must be at least 2 characters');
+      return;
+    }
+    if (form.password.length < 8) {
+      setError('Password must be at least 8 characters');
+      return;
+    }
+    if (!/[A-Z]/.test(form.password)) {
+      setError('Password must include an uppercase letter');
+      return;
+    }
+    if (!/[a-z]/.test(form.password)) {
+      setError('Password must include a lowercase letter');
+      return;
+    }
+    if (!/[0-9]/.test(form.password)) {
+      setError('Password must include a number');
+      return;
+    }
     if (form.password !== form.confirmPassword) {
       setError('Passwords do not match');
       return;
     }
+
     setLoading(true);
     try {
       await register({
-        name: form.name,
-        email: form.email,
+        name: trimmedName,
+        email: trimmedEmail,
         password: form.password,
-        organizationName: form.organizationName || undefined,
+        organizationName: trimmedOrg,
       });
       showToast('Workspace created successfully', 'success');
       navigate('/', { replace: true });
@@ -54,7 +108,7 @@ export const RegisterPage: React.FC = () => {
     <AuthSplitLayout>
       <h1 className="text-xl font-bold text-white mb-1">Create Organization Workspace</h1>
       <p className="text-xs text-slate-400 mb-6">
-        Public registration provisions an organization workspace (8+ chars with uppercase &amp; number).
+        Public registration provisions an organization workspace (8+ chars with uppercase, lowercase &amp; number).
       </p>
 
       {error && (
@@ -68,14 +122,15 @@ export const RegisterPage: React.FC = () => {
         </motion.div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1">
+          <label htmlFor="reg-name" className="block text-xs font-medium text-slate-300 mb-1">
             Full Name <span className="text-rose-400">*</span>
           </label>
           <div className="relative">
             <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
+              id="reg-name"
               type="text"
               required
               value={form.name}
@@ -87,12 +142,13 @@ export const RegisterPage: React.FC = () => {
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1">
+          <label htmlFor="reg-email" className="block text-xs font-medium text-slate-300 mb-1">
             Work Email <span className="text-rose-400">*</span>
           </label>
           <div className="relative">
             <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
+              id="reg-email"
               type="email"
               required
               value={form.email}
@@ -104,12 +160,13 @@ export const RegisterPage: React.FC = () => {
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1">
+          <label htmlFor="reg-org" className="block text-xs font-medium text-slate-300 mb-1">
             Organization Name <span className="text-rose-400">*</span>
           </label>
           <div className="relative">
             <Building2 className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
+              id="reg-org"
               type="text"
               required
               value={form.organizationName}
@@ -121,12 +178,13 @@ export const RegisterPage: React.FC = () => {
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1">
+          <label htmlFor="reg-password" className="block text-xs font-medium text-slate-300 mb-1">
             Password <span className="text-rose-400">*</span>
           </label>
           <div className="relative">
             <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
+              id="reg-password"
               type={showPassword ? 'text' : 'password'}
               required
               value={form.password}
@@ -142,13 +200,32 @@ export const RegisterPage: React.FC = () => {
               {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
           </div>
+          <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Password requirements">
+            {PASSWORD_RULES.map((rule) => {
+              const passed = rule.test(form.password);
+              return (
+                <span
+                  key={rule.id}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium border transition-colors ${
+                    passed
+                      ? 'bg-emerald-950/60 border-emerald-700/70 text-emerald-300'
+                      : 'bg-slate-800/70 border-slate-700 text-slate-400'
+                  }`}
+                >
+                  {passed && <Check className="w-3 h-3" />}
+                  {rule.label}
+                </span>
+              );
+            })}
+          </div>
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1">
+          <label htmlFor="reg-confirm-password" className="block text-xs font-medium text-slate-300 mb-1">
             Confirm Password <span className="text-rose-400">*</span>
           </label>
           <input
+            id="reg-confirm-password"
             type={showPassword ? 'text' : 'password'}
             required
             value={form.confirmPassword}
@@ -165,17 +242,19 @@ export const RegisterPage: React.FC = () => {
         />
       </form>
 
-      <div className="mt-4">
-        <button
-          type="button"
-          onClick={() => {
-            window.location.href = `${API_BASE_URL}/api/v1/auth/google`;
-          }}
-          className="w-full h-10 rounded-xl border border-slate-700 bg-slate-800/70 hover:bg-slate-800 text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
-        >
-          Continue with Google
-        </button>
-      </div>
+      {googleEnabled && (
+        <div className="mt-4">
+          <button
+            type="button"
+            onClick={() => {
+              window.location.href = `${API_BASE_URL}/api/v1/auth/google`;
+            }}
+            className="w-full h-10 rounded-xl border border-slate-700 bg-slate-800/70 hover:bg-slate-800 text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+          >
+            Continue with Google
+          </button>
+        </div>
+      )}
 
       <div className="mt-5 text-center text-xs text-slate-400">
         Already have an account?{' '}

@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { ZodSchema, ZodError } from 'zod';
 import { BadRequestError } from '../utils/errors';
+import { logger } from '../config/logger';
 
 interface ValidationSchemas {
   body?: ZodSchema;
@@ -23,9 +24,25 @@ export function validate(schemas: ValidationSchemas) {
       next();
     } catch (err) {
       if (err instanceof ZodError) {
-        return next(
-          new BadRequestError('Validation failed', err.flatten().fieldErrors)
-        );
+        const { fieldErrors, formErrors } = err.flatten();
+        const detailsSummary = Object.entries(fieldErrors)
+          .flatMap(([field, messages]) =>
+            Array.isArray(messages) ? messages.map((msg) => `${field}: ${msg}`) : []
+          )
+          .concat(formErrors);
+
+        logger.warn('Request validation failed', {
+          method: req.method,
+          path: req.originalUrl,
+          fields: Object.keys(fieldErrors),
+        });
+
+        const message =
+          detailsSummary.length > 0
+            ? `Validation failed: ${detailsSummary.join('; ')}`
+            : 'Validation failed';
+
+        return next(new BadRequestError(message, fieldErrors));
       }
       next(err);
     }

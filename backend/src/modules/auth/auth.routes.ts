@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import passport from 'passport';
 import { z } from 'zod';
 import { env } from '../../config/env';
+import { logger } from '../../config/logger';
 import {
   User,
   Organization,
@@ -151,15 +152,31 @@ async function buildUserPayload(userId: string, preferredOrgId?: string | null) 
 }
 
 const registerSchema = z.object({
-  name: z.string().min(2).max(100).trim(),
-  email: z.string().email().toLowerCase().trim(),
+  name: z
+    .string({ required_error: 'Full name is required' })
+    .trim()
+    .min(2, 'Full name must be at least 2 characters')
+    .max(100, 'Full name must be at most 100 characters'),
+  email: z
+    .string({ required_error: 'Email is required' })
+    .trim()
+    .toLowerCase()
+    .email('Please enter a valid email address'),
   password: z
-    .string()
+    .string({ required_error: 'Password is required' })
     .min(8, 'Password must be at least 8 characters')
     .regex(/[A-Z]/, 'Password must include an uppercase letter')
     .regex(/[a-z]/, 'Password must include a lowercase letter')
     .regex(/[0-9]/, 'Password must include a number'),
-  organizationName: z.string().min(2).max(120).trim().optional(),
+  organizationName: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z
+      .string()
+      .trim()
+      .min(2, 'Organization name must be at least 2 characters')
+      .max(120, 'Organization name must be at most 120 characters')
+      .optional()
+  ),
 });
 
 // Public registration: NEVER accepts role or isSuperAdmin from client!
@@ -171,6 +188,10 @@ router.post(
 
     const existing = await User.findOne({ email });
     if (existing) {
+      logger.warn('Registration blocked due to duplicate email', {
+        path: req.originalUrl,
+        emailDomain: email.split('@')[1] || 'unknown',
+      });
       throw new ConflictError('An account with this email already exists');
     }
 
@@ -188,7 +209,7 @@ router.post(
       const baseSlug = organizationName
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '');
+        .replace(/^-|-$/g, '') || 'org';
       const slug = `${baseSlug}-${crypto.randomBytes(2).toString('hex')}`;
       const org = await Organization.create({
         name: organizationName,
