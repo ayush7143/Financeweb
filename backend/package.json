@@ -8,6 +8,7 @@
     "start": "node dist/server.js",
     "dev": "tsx watch src/server.ts",
     "seed": "tsx src/scripts/seed.ts",
+    "migrate:phase-a": "tsx src/scripts/migrateWorkspacePhaseA.ts",
     "test": "jest --runInBand",
     "typecheck": "tsc --noEmit"
   },

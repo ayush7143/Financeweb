@@ -4,6 +4,7 @@ import { SystemSetting } from '../../models';
 import { authenticate, asyncHandler, requirePermission } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { sendSuccess } from '../../utils/apiResponse';
+import { ForbiddenError } from '../../utils/errors';
 import { currencyService } from '../../services/currency.service';
 import { recordAuditLog } from '../audit/audit.service';
 
@@ -41,6 +42,12 @@ router.put(
   }),
   asyncHandler(async (req: Request, res: Response) => {
     const isGlobal = req.body.scope === 'global';
+    if (isGlobal && !req.auth!.isSuperAdmin) {
+      throw new ForbiddenError('Only Super Admin may modify global system settings');
+    }
+    if (!isGlobal && !req.auth!.organizationId) {
+      throw new ForbiddenError('Active organization context is required to update organization settings');
+    }
     const targetOrgId = isGlobal ? null : req.auth!.organizationId;
 
     const setting = await SystemSetting.findOneAndUpdate(

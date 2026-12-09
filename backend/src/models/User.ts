@@ -20,6 +20,8 @@ export interface IUser extends Document<mongoose.Types.ObjectId> {
   googleId?: string;
   authProvider: 'local' | 'google';
   isSuperAdmin: boolean;
+  primaryAccountType: 'individual' | 'business';
+  onboardingCompleted: boolean;
   status: 'active' | 'suspended' | 'invited';
   phoneNumber?: string;
   avatarUrl?: string;
@@ -51,6 +53,15 @@ const userSchema = new Schema<IUser>(
     googleId: { type: String, unique: true, sparse: true },
     authProvider: { type: String, enum: ['local', 'google'], default: 'local' },
     isSuperAdmin: { type: Boolean, default: false, index: true },
+    primaryAccountType: {
+      type: String,
+      enum: ['individual', 'business'],
+      default: 'business',
+    },
+    onboardingCompleted: {
+      type: Boolean,
+      default: true,
+    },
     status: { type: String, enum: ['active', 'suspended', 'invited'], default: 'active', index: true },
     phoneNumber: { type: String, trim: true },
     avatarUrl: { type: String, trim: true },

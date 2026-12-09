@@ -101,6 +101,13 @@ router.post(
     if (req.body.inheritsFrom) {
       const parentRole = await Role.findById(req.body.inheritsFrom);
       if (!parentRole) throw new BadRequestError('Base inheritance role not found');
+      if (
+        parentRole.organizationId &&
+        parentRole.organizationId.toString() !== orgId &&
+        !req.auth!.isSuperAdmin
+      ) {
+        throw new ForbiddenError('Cannot inherit from a role belonging to another organization');
+      }
       if (parentRole.slug === 'super_admin') {
         throw new ForbiddenError('Custom roles cannot inherit from Super Admin');
       }
@@ -176,6 +183,13 @@ router.post(
     const orgId = req.auth!.organizationId!;
     const source = await Role.findById(req.params.roleId);
     if (!source) throw new NotFoundError('Source role not found');
+    if (
+      source.organizationId &&
+      source.organizationId.toString() !== orgId &&
+      !req.auth!.isSuperAdmin
+    ) {
+      throw new ForbiddenError('Cannot duplicate a role from another organization');
+    }
     if (source.slug === 'super_admin' && !req.auth!.isSuperAdmin) {
       throw new ForbiddenError('Only Super Admin may duplicate the Super Admin role');
     }
@@ -294,6 +308,13 @@ router.put(
     if (req.body.inheritsFrom) {
       const parentRole = await Role.findById(req.body.inheritsFrom);
       if (!parentRole) throw new BadRequestError('Base inheritance role not found');
+      if (
+        parentRole.organizationId &&
+        parentRole.organizationId.toString() !== orgId &&
+        !req.auth!.isSuperAdmin
+      ) {
+        throw new ForbiddenError('Cannot inherit from a role belonging to another organization');
+      }
       if (parentRole.slug === 'super_admin') {
         throw new ForbiddenError('Custom roles cannot inherit from Super Admin');
       }

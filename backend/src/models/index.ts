@@ -1,6 +1,7 @@
-export { Organization, IOrganization } from './Organization';
+export { Organization, IOrganization, WorkspaceType } from './Organization';
+export { SubscriptionPlan, ISubscriptionPlan, PlanWorkspaceType } from './SubscriptionPlan';
 export { Permission, IPermission, PERMISSION_ACTIONS, PermissionAction, PermissionScope } from './Permission';
-export { Role, IRole } from './Role';
+export { Role, IRole, RoleWorkspaceScope } from './Role';
 export { User, IUser, INotificationPreferences } from './User';
 export { UserMembership, IUserMembership } from './UserMembership';
 export { RoleAssignmentHistory, IRoleAssignmentHistory } from './RoleAssignmentHistory';

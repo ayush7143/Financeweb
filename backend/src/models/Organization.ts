@@ -1,12 +1,18 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import { defaultSchemaOptions } from './schemaHelpers';
 
+export type WorkspaceType = 'company' | 'personal';
+
 export interface IOrganization extends Document<mongoose.Types.ObjectId> {
   name: string;
   slug: string;
+  workspaceType: WorkspaceType;
+  ownerUserId?: mongoose.Types.ObjectId | null;
   status: 'active' | 'suspended';
   email?: string;
+  contactPerson?: string;
   phone?: string;
+  businessType?: string;
   gstin?: string;
   pan?: string;
   stateCode?: string;
@@ -25,8 +31,9 @@ export interface IOrganization extends Document<mongoose.Types.ObjectId> {
     tdsEnabled: boolean;
     defaultTdsRate: number;
   };
+  planId?: mongoose.Types.ObjectId | null;
   subscription: {
-    plan: 'starter' | 'growth' | 'enterprise';
+    plan: string;
     status: 'active' | 'trial' | 'suspended' | 'expired';
     maxUsers: number;
     licenseKey: string;
@@ -39,9 +46,23 @@ const organizationSchema = new Schema<IOrganization>(
   {
     name: { type: String, required: true, trim: true },
     slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    workspaceType: {
+      type: String,
+      enum: ['company', 'personal'],
+      default: 'company',
+      index: true,
+    },
+    ownerUserId: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+      index: true,
+    },
     status: { type: String, enum: ['active', 'suspended'], default: 'active', index: true },
     email: { type: String, trim: true, lowercase: true },
+    contactPerson: { type: String, trim: true },
     phone: { type: String, trim: true },
+    businessType: { type: String, trim: true },
     gstin: { type: String, trim: true, uppercase: true },
     pan: { type: String, trim: true, uppercase: true },
     stateCode: { type: String, trim: true, default: '27' },
@@ -60,8 +81,9 @@ const organizationSchema = new Schema<IOrganization>(
       tdsEnabled: { type: Boolean, default: true },
       defaultTdsRate: { type: Number, default: 10 },
     },
+    planId: { type: Schema.Types.ObjectId, ref: 'SubscriptionPlan', default: null },
     subscription: {
-      plan: { type: String, enum: ['starter', 'growth', 'enterprise'], default: 'enterprise' },
+      plan: { type: String, lowercase: true, trim: true, default: 'enterprise' },
       status: { type: String, enum: ['active', 'trial', 'suspended', 'expired'], default: 'active' },
       maxUsers: { type: Number, default: 100 },
       licenseKey: { type: String, required: true },
@@ -70,6 +92,18 @@ const organizationSchema = new Schema<IOrganization>(
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   defaultSchemaOptions as never
+);
+
+organizationSchema.index({ workspaceType: 1, status: 1 });
+organizationSchema.index(
+  { ownerUserId: 1, workspaceType: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      workspaceType: 'personal',
+      ownerUserId: { $type: 'objectId' },
+    },
+  }
 );
 
 export const Organization = mongoose.model<IOrganization>('Organization', organizationSchema);

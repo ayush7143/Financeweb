@@ -2,10 +2,21 @@ import { Router, Request, Response } from 'express';
 import { AuditLog, LoginHistory } from '../../models';
 import { authenticate, asyncHandler, requirePermission } from '../../middleware/auth';
 import { sendPaginated } from '../../utils/apiResponse';
+import { ForbiddenError } from '../../utils/errors';
 import { recordAuditLog } from './audit.service';
 
 const router = Router();
 router.use(authenticate);
+
+function resolveAuditOrgFilter(req: Request): Record<string, unknown> {
+  if (req.auth!.isSuperAdmin) {
+    return req.query.organizationId ? { organizationId: req.query.organizationId } : {};
+  }
+  if (!req.auth!.organizationId) {
+    throw new ForbiddenError('Active organization membership is required to view audit records');
+  }
+  return { organizationId: req.auth!.organizationId };
+}
 
 function applyDateRange(req: Request, filter: Record<string, unknown>) {
   if (req.query.startDate || req.query.endDate) {
@@ -27,12 +38,7 @@ router.get(
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 25));
 
-    const filter: Record<string, unknown> = {};
-    if (!req.auth!.isSuperAdmin) {
-      filter.organizationId = req.auth!.organizationId;
-    } else if (req.query.organizationId) {
-      filter.organizationId = req.query.organizationId;
-    }
+    const filter: Record<string, unknown> = resolveAuditOrgFilter(req);
 
     if (req.query.module) filter.module = req.query.module;
     if (req.query.action) filter.action = { $regex: String(req.query.action), $options: 'i' };
@@ -73,12 +79,7 @@ router.get(
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 25));
 
-    const filter: Record<string, unknown> = {};
-    if (!req.auth!.isSuperAdmin) {
-      filter.organizationId = req.auth!.organizationId;
-    } else if (req.query.organizationId) {
-      filter.organizationId = req.query.organizationId;
-    }
+    const filter: Record<string, unknown> = resolveAuditOrgFilter(req);
 
     if (req.query.event) filter.event = String(req.query.event);
     if (req.query.loginMethod) filter.loginMethod = String(req.query.loginMethod);
@@ -120,12 +121,7 @@ router.get(
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 25));
 
-    const filter: Record<string, unknown> = {};
-    if (!req.auth!.isSuperAdmin) {
-      filter.organizationId = req.auth!.organizationId;
-    } else if (req.query.organizationId) {
-      filter.organizationId = req.query.organizationId;
-    }
+    const filter: Record<string, unknown> = resolveAuditOrgFilter(req);
 
     if (req.query.module) filter.module = String(req.query.module);
     if (req.query.userId) filter.userId = String(req.query.userId);
@@ -163,9 +159,7 @@ router.get(
   '/export',
   requirePermission(['audit.export', 'audit:export'], { allowWithoutOrg: true }),
   asyncHandler(async (req: Request, res: Response) => {
-    const filter: Record<string, unknown> = req.auth!.isSuperAdmin
-      ? {}
-      : { organizationId: req.auth!.organizationId };
+    const filter: Record<string, unknown> = resolveAuditOrgFilter(req);
 
     const logs = await AuditLog.find(filter).sort({ createdAt: -1 }).limit(1000);
 

@@ -121,8 +121,18 @@ async function buildUserPayload(userId: string, preferredOrgId?: string | null) 
     }));
   }
 
+  const verifiedPreferredOrgId =
+    preferredOrgId &&
+    organizations.some(
+      (o) =>
+        (o.organization as { _id?: unknown } | undefined)?._id?.toString() ===
+        preferredOrgId.trim()
+    )
+      ? preferredOrgId.trim()
+      : null;
+
   const activeOrgId =
-    preferredOrgId ||
+    verifiedPreferredOrgId ||
     (organizations.find((o) => o.isDefault)?.organization as { _id?: unknown } | undefined)?._id?.toString() ||
     (organizations[0]?.organization as { _id?: unknown } | undefined)?._id?.toString() ||
     null;
