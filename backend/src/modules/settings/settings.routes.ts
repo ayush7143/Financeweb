@@ -1,0 +1,67 @@
+import { Router, Request, Response } from 'express';
+import { z } from 'zod';
+import { SystemSetting } from '../../models';
+import { authenticate, asyncHandler, requirePermission } from '../../middleware/auth';
+import { validate } from '../../middleware/validate';
+import { sendSuccess } from '../../utils/apiResponse';
+import { currencyService } from '../../services/currency.service';
+import { recordAuditLog } from '../audit/audit.service';
+
+const router = Router();
+router.use(authenticate);
+
+router.get(
+  '/currencies',
+  asyncHandler(async (_req: Request, res: Response) => {
+    sendSuccess(res, currencyService.getSupportedCurrencies());
+  })
+);
+
+router.get(
+  '/',
+  requirePermission('settings:read', { allowWithoutOrg: true }),
+  asyncHandler(async (req: Request, res: Response) => {
+    const orgId = req.auth!.organizationId;
+    const settings = await SystemSetting.find({
+      $or: [{ organizationId: null }, ...(orgId ? [{ organizationId: orgId }] : [])],
+    });
+    sendSuccess(res, settings);
+  })
+);
+
+router.put(
+  '/',
+  requirePermission('settings:update', { allowWithoutOrg: true }),
+  validate({
+    body: z.object({
+      scope: z.enum(['organization', 'global']).default('organization'),
+      key: z.string().min(1).max(80),
+      value: z.unknown(),
+    }),
+  }),
+  asyncHandler(async (req: Request, res: Response) => {
+    const isGlobal = req.body.scope === 'global';
+    const targetOrgId = isGlobal ? null : req.auth!.organizationId;
+
+    const setting = await SystemSetting.findOneAndUpdate(
+      { organizationId: targetOrgId, key: req.body.key },
+      { $set: { value: req.body.value, updatedBy: req.auth!.userId } },
+      { new: true, upsert: true }
+    );
+
+    await recordAuditLog({
+      organizationId: targetOrgId,
+      userId: req.auth!.userId,
+      userEmail: req.auth!.email,
+      action: 'setting_updated',
+      module: 'settings',
+      recordRef: req.body.key,
+      newValues: { key: req.body.key, value: req.body.value },
+      req,
+    });
+
+    sendSuccess(res, setting);
+  })
+);
+
+export default router;

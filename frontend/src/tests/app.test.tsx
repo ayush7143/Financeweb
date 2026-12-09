@@ -1,0 +1,680 @@
+import React from 'react';
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { MotionConfig } from 'framer-motion';
+import { Receipt } from 'lucide-react';
+
+if (typeof globalThis.ResizeObserver === 'undefined') {
+  globalThis.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+import { DataTable } from '../components/ui/DataTable';
+import { StatusBadge } from '../components/ui/StatusBadge';
+import { EmptyState } from '../components/ui/EmptyState';
+import { ErrorStateBanner } from '../components/ui/ErrorPages';
+import { SubmitButton, ActionButton } from '../components/ui/FormControls';
+import { Modal } from '../components/ui/Modal';
+import { AnimatedTabs, HoverSlideLink } from '../components/motion/MotionPrimitives';
+import { LoginPage } from '../pages/LoginPage';
+import { AppShell } from '../components/layout/AppShell';
+import { QuickActionsPalette } from '../components/layout/QuickActionsPalette';
+import { ForcedPasswordChangeScreen } from '../components/auth/ForcedPasswordChangeScreen';
+import { BulkExcelUploadPanel } from '../components/ui/BulkExcelUploadPanel';
+import {
+  IncomeVsExpensesTooltip,
+  CategoryBreakdownTooltip,
+  ProfitTrendTooltip,
+  BudgetActualTooltip,
+  PaymentStatusTooltip,
+  formatCompactCurrency,
+} from '../components/charts/ChartTooltip';
+import {
+  InteractiveDoughnutChart,
+  computeOuterTooltipPlacement,
+} from '../components/charts/InteractiveDoughnutChart';
+import { ReportsPage } from '../pages/ReportsPage';
+import { formatCurrency } from '../utils/format';
+
+const mockChangePassword = vi.fn().mockResolvedValue({ data: { data: { message: 'ok' } } });
+const mockRefreshProfile = vi.fn().mockResolvedValue(undefined);
+const mockShowToast = vi.fn();
+const mockSwitchOrganization = vi.fn();
+const mockLogout = vi.fn();
+const mockLogin = vi.fn();
+const mockHasPermission = (p: string | string[]) => {
+  const list = Array.isArray(p) ? p : [p];
+  return list.includes('expenses:read') || list.includes('expenses:create');
+};
+const mockReportGet = vi.fn().mockResolvedValue({
+  data: {
+    data: {
+      title: 'Profit & Loss Statement',
+      summary: { totalIncome: 500000, totalExpenses: 220000, netProfit: 280000 },
+      columns: ['Period', 'Income', 'Expenses', 'GST/Tax', 'Net Profit'],
+      rows: [{ period: 'Jan', income: 500000, expenses: 220000, tax: 18000, netProfit: 280000 }],
+    },
+  },
+});
+
+vi.mock('../api/services', () => ({
+  authService: {
+    config: vi.fn().mockResolvedValue({ data: { data: { googleEnabled: true } } }),
+    changePassword: (...args: unknown[]) => mockChangePassword(...args),
+  },
+  notificationService: {
+    list: vi.fn().mockResolvedValue({ data: { data: { notifications: [], unreadCount: 0 } } }),
+    markAllRead: vi.fn(),
+  },
+  reportService: {
+    get: (...args: unknown[]) => mockReportGet(...args),
+    exportFile: vi.fn(),
+  },
+  taxService: {
+    summary: vi.fn().mockResolvedValue({
+      data: {
+        data: {
+          inputTaxCredit: { cgst: 9000, sgst: 9000, igst: 0, total: 18000 },
+          outputTax: { total: 36000 },
+          netGstPayable: 18000,
+          tdsDeductedTotal: 5000,
+        },
+      },
+    }),
+  },
+}));
+
+vi.mock('../context/ToastContext', () => ({
+  useToast: () => ({ showToast: mockShowToast }),
+}));
+
+vi.mock('../context/ThemeContext', () => ({
+  useTheme: () => ({ theme: 'light', toggleTheme: vi.fn() }),
+}));
+
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => ({
+    user: { id: 'u1', name: 'Test User', email: 'test@fincore.dev', isSuperAdmin: false },
+    organizations: [],
+    activeOrganizationId: null,
+    access: { isSuperAdmin: false, roleNames: ['Employee'], permissions: ['expenses:read', 'expenses:create'] },
+    switchOrganization: mockSwitchOrganization,
+    refreshProfile: mockRefreshProfile,
+    logout: mockLogout,
+    login: mockLogin,
+    hasPermission: mockHasPermission,
+  }),
+}));
+
+import { PermissionGate } from '../components/ui/PermissionGate';
+
+describe('Enterprise UI Components', () => {
+  it('renders DataTable rows and filters dynamically by search', () => {
+    const rows = [
+      { _id: '1', ref: 'EXP-2026-0001', vendor: 'CloudScale' },
+      { _id: '2', ref: 'EXP-2026-0002', vendor: 'Acme Travel' },
+    ];
+    render(
+      <DataTable
+        data={rows}
+        columns={[
+          { key: 'ref', header: 'Ref', sortable: true },
+          { key: 'vendor', header: 'Vendor' },
+        ]}
+      />
+    );
+
+    expect(screen.getByText('CloudScale')).toBeInTheDocument();
+    expect(screen.getByText('Acme Travel')).toBeInTheDocument();
+
+    const search = screen.getByPlaceholderText('Search records...');
+    fireEvent.change(search, { target: { value: 'CloudScale' } });
+
+    expect(screen.getByText('CloudScale')).toBeInTheDocument();
+    expect(screen.queryByText('Acme Travel')).not.toBeInTheDocument();
+  });
+
+  it('enforces RBAC PermissionGate visibility', () => {
+    render(
+      <div>
+        <PermissionGate permission="expenses:read">
+          <span>Visible Expenses</span>
+        </PermissionGate>
+        <PermissionGate permission="roles:manage">
+          <span>Hidden Admin Action</span>
+        </PermissionGate>
+      </div>
+    );
+
+    expect(screen.getByText('Visible Expenses')).toBeInTheDocument();
+    expect(screen.queryByText('Hidden Admin Action')).not.toBeInTheDocument();
+  });
+
+  it('renders StatusBadge and formats INR currency properly', () => {
+    render(<StatusBadge status="Approved" />);
+    expect(screen.getByText('Approved')).toBeInTheDocument();
+    expect(formatCurrency(125000, 'INR')).toContain('1,25,000.00');
+  });
+
+  it('renders EmptyState with CTA and ErrorStateBanner with retry', () => {
+    const onCreate = vi.fn();
+    const onRetry = vi.fn();
+    render(
+      <div>
+        <EmptyState
+          icon={Receipt}
+          title="No expenses yet"
+          description="Submit your first expense."
+          actionLabel="Add Expense"
+          onAction={onCreate}
+        />
+        <ErrorStateBanner message="Network timeout" onRetry={onRetry} />
+      </div>
+    );
+
+    fireEvent.click(screen.getByText('Add Expense'));
+    expect(onCreate).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders DataTable skeleton when loading and custom EmptyState when empty', () => {
+    const { rerender } = render(
+      <DataTable
+        data={[]}
+        loading
+        columns={[{ key: 'name', header: 'Name' }]}
+      />
+    );
+    expect(screen.queryByText('Nothing here')).not.toBeInTheDocument();
+
+    rerender(
+      <DataTable
+        data={[]}
+        loading={false}
+        columns={[{ key: 'name', header: 'Name' }]}
+        emptyTitle="Nothing here"
+        emptyDescription="Add your first item."
+      />
+    );
+    expect(screen.getByText('Nothing here')).toBeInTheDocument();
+  });
+
+  it('shows SubmitButton loading state and switches AnimatedTabs cleanly', () => {
+    const onTab = vi.fn();
+    render(
+      <MotionConfig reducedMotion="always">
+        <div>
+          <SubmitButton loading label="Save Record" loadingLabel="Saving..." />
+          <AnimatedTabs
+            activeTab="one"
+            onChange={onTab}
+            tabs={[
+              { id: 'one', label: 'Tab One' },
+              { id: 'two', label: 'Tab Two' },
+            ]}
+          />
+        </div>
+      </MotionConfig>
+    );
+
+    const btn = screen.getByRole('button', { name: /Saving.../i });
+    expect(btn).toBeDisabled();
+
+    fireEvent.click(screen.getByText('Tab Two'));
+    expect(onTab).toHaveBeenCalledWith('two');
+  });
+
+  it('retains input focus inside Modal across re-renders with inline onClose handlers', () => {
+    vi.useFakeTimers();
+    const ModalFormHarness: React.FC = () => {
+      const [val, setVal] = React.useState('');
+      const [open, setOpen] = React.useState(true);
+      return (
+        <Modal open={open} onClose={() => setOpen(false)} title="Test Modal">
+          <input
+            aria-label="Vendor Name"
+            value={val}
+            onChange={(e) => setVal(e.target.value)}
+          />
+        </Modal>
+      );
+    };
+
+    render(
+      <MotionConfig reducedMotion="always">
+        <ModalFormHarness />
+      </MotionConfig>
+    );
+
+    act(() => {
+      vi.advanceTimersByTime(30);
+    });
+
+    const input = screen.getByLabelText('Vendor Name') as HTMLInputElement;
+    input.focus();
+    expect(document.activeElement).toBe(input);
+
+    fireEvent.change(input, { target: { value: 'CloudScale' } });
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+    expect(document.activeElement).toBe(input);
+
+    fireEvent.change(input, { target: { value: 'CloudScale Technologies' } });
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe('CloudScale Technologies');
+    vi.useRealTimers();
+  });
+
+  it('renders modern split-screen LoginPage with password visibility toggle and Google sign-in button', () => {
+    render(
+      <MemoryRouter>
+        <MotionConfig reducedMotion="always">
+          <LoginPage />
+        </MotionConfig>
+      </MemoryRouter>
+    );
+
+    const pwdInput = screen.getByPlaceholderText('••••••••') as HTMLInputElement;
+    expect(pwdInput.type).toBe('password');
+
+    fireEvent.click(screen.getByRole('button', { name: /Show password/i }));
+    expect(pwdInput.type).toBe('text');
+
+    expect(screen.getByRole('button', { name: /Google/i })).toBeInTheDocument();
+  });
+
+  it('renders AppShell expandable dropdown navigation and hides unauthorized Administration/Audit items', () => {
+    render(
+      <MemoryRouter initialEntries={['/expenses']}>
+        <MotionConfig reducedMotion="always">
+          <AppShell />
+        </MotionConfig>
+      </MemoryRouter>
+    );
+
+    // Authorized Expenses dropdown is visible and auto-expanded
+    expect(screen.getByText('All Expenses')).toBeInTheDocument();
+    expect(screen.getByText('Vendor Expenses')).toBeInTheDocument();
+
+    // Unauthorized Administration / Security Audit / Login History items are hidden
+    expect(screen.queryByText('Administration')).not.toBeInTheDocument();
+    expect(screen.queryByText('Security Audit Logs')).not.toBeInTheDocument();
+    expect(screen.queryByText('Login History')).not.toBeInTheDocument();
+
+    // Sidebar collapse/expand toggle persists preference
+    const collapseBtn = screen.getByRole('button', { name: /Collapse sidebar/i });
+    fireEvent.click(collapseBtn);
+    expect(screen.getByRole('button', { name: /Expand sidebar/i })).toBeInTheDocument();
+  });
+
+  it('filters QuickActionsPalette dynamically by user RBAC permissions and search query', () => {
+    const onClose = vi.fn();
+    render(
+      <MemoryRouter>
+        <MotionConfig reducedMotion="always">
+          <QuickActionsPalette open onClose={onClose} />
+        </MotionConfig>
+      </MemoryRouter>
+    );
+
+    // Permitted action is visible
+    expect(screen.getByText('Add Expense')).toBeInTheDocument();
+    // Unauthorized admin/accounting actions are filtered out
+    expect(screen.queryByText('Add User')).not.toBeInTheDocument();
+    expect(screen.queryByText('View Audit History')).not.toBeInTheDocument();
+
+    const search = screen.getByLabelText('Search quick actions');
+    fireEvent.change(search, { target: { value: 'Security' } });
+    expect(screen.getByText('Security & Password Settings')).toBeInTheDocument();
+    expect(screen.queryByText('Add Expense')).not.toBeInTheDocument();
+  });
+
+  it('enforces password strength rules on ForcedPasswordChangeScreen', async () => {
+    render(
+      <MemoryRouter>
+        <MotionConfig reducedMotion="always">
+          <ForcedPasswordChangeScreen />
+        </MotionConfig>
+      </MemoryRouter>
+    );
+
+    const submitBtn = screen.getByRole('button', { name: /Update Password & Continue/i });
+    expect(submitBtn).toBeDisabled();
+
+    fireEvent.change(screen.getByPlaceholderText('Enter your temporary or current password'), {
+      target: { value: 'TempPass1!' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Choose a strong permanent password'), {
+      target: { value: 'StrongNew99!' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Re-enter your new password'), {
+      target: { value: 'StrongNew99!' },
+    });
+
+    expect(submitBtn).not.toBeDisabled();
+    fireEvent.click(submitBtn);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockChangePassword).toHaveBeenCalledWith({
+      currentPassword: 'TempPass1!',
+      newPassword: 'StrongNew99!',
+    });
+  });
+
+  it('handles BulkExcelUploadPanel file selection, upload trigger, and summary rendering', async () => {
+    const onDownload = vi.fn();
+    const onUpload = vi.fn().mockResolvedValue({
+      data: {
+        data: {
+          totalRows: 3,
+          importedCount: 2,
+          skippedCount: 1,
+          failedCount: 0,
+          errors: [{ row: 3, label: 'Dup Row', reason: 'Duplicate entry', type: 'duplicate' }],
+        },
+      },
+    });
+    const onSuccess = vi.fn();
+
+    const { container } = render(
+      <BulkExcelUploadPanel
+        entityLabel="Vendors"
+        templateFilename="vendors_import_template.xlsx"
+        expectedColumns={[{ name: 'Company Name', required: true }, { name: 'GSTIN' }]}
+        onDownloadTemplate={onDownload}
+        onUpload={onUpload}
+        onSuccess={onSuccess}
+      />
+    );
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const mockFile = new File(['dummy xlsx'], 'vendors.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    fireEvent.change(fileInput, { target: { files: [mockFile] } });
+
+    const uploadBtn = screen.getByRole('button', { name: /Upload & Import Vendors/i });
+    expect(uploadBtn).not.toBeDisabled();
+    fireEvent.click(uploadBtn);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(onUpload).toHaveBeenCalledWith(mockFile);
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/Duplicates Skipped/i)).toBeInTheDocument();
+    expect(screen.getByText(/Duplicate entry/i)).toBeInTheDocument();
+  });
+
+  it('renders custom enterprise chart tooltips with Indian currency, percentages, and overrun badges', () => {
+    expect(formatCompactCurrency(250000, 'INR')).toBe('₹2.5L');
+
+    render(
+      <div>
+        <IncomeVsExpensesTooltip
+          active
+          label="Mar"
+          currency="INR"
+          payload={[{ dataKey: 'income', value: 150000, payload: { income: 150000, expenses: 90000 } }]}
+        />
+        <CategoryBreakdownTooltip
+          active
+          currency="INR"
+          totalExpenses={100000}
+          payload={[{ name: 'Cloud Hosting', value: 25000, color: '#059669' }]}
+        />
+        <ProfitTrendTooltip
+          active
+          label="Apr"
+          currency="INR"
+          payload={[{ payload: { income: 200000, expenses: 120000, netProfit: 80000 } }]}
+        />
+        <BudgetActualTooltip
+          active
+          currency="INR"
+          payload={[{ payload: { name: 'Marketing Q1', category: 'Marketing', allocatedAmount: 50000, actualAmount: 65000 } }]}
+        />
+        <PaymentStatusTooltip
+          active
+          currency="INR"
+          totalCount={10}
+          totalAmount={500000}
+          payload={[{ name: 'Completed', value: 7, payload: { name: 'Completed', value: 7, amount: 350000, color: '#059669' } }]}
+        />
+      </div>
+    );
+
+    expect(screen.getByText('Net Difference')).toBeInTheDocument();
+    expect(screen.getByText('Cloud Hosting')).toBeInTheDocument();
+    expect(screen.getByText('25.0%')).toBeInTheDocument();
+    expect(screen.getByText(/Over by/i)).toBeInTheDocument();
+    expect(screen.getByText('130.0%')).toBeInTheDocument();
+    expect(screen.getByText('7 (70.0%)')).toBeInTheDocument();
+  });
+
+  it('renders ReportsPage quick tabs, formatted report data, and triggers tab switches cleanly', async () => {
+    render(
+      <MemoryRouter initialEntries={['/reports?report=profit-loss']}>
+        <MotionConfig reducedMotion="always">
+          <ReportsPage />
+        </MotionConfig>
+      </MemoryRouter>
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText('Profit & Loss Statement')).toBeInTheDocument();
+    expect(mockReportGet).toHaveBeenCalledWith('profit-loss', expect.any(Object));
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Expense Summary' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockReportGet).toHaveBeenCalledWith('expense-summary', expect.any(Object));
+  });
+
+  it('positions doughnut tooltips strictly outside the ring across left, right, edge-clamped, and mobile viewports', () => {
+    const desktopViewport = { width: 1440, height: 900 };
+    const tooltipSize = { width: 248, height: 136 };
+    const outerRadius = 82;
+
+    // Centered container on desktop: right-side segment (15 deg) goes strictly right of ring
+    const centerRect = { left: 560, top: 260, width: 320, height: 220 };
+    const cxCenter = centerRect.left + centerRect.width / 2;
+    const rightPos = computeOuterTooltipPlacement({
+      containerRect: centerRect,
+      outerRadius,
+      midAngle: 15,
+      tooltipSize,
+      viewport: desktopViewport,
+    });
+    expect(rightPos.mode).toBe('floating');
+    expect(rightPos.placement).toBe('right');
+    expect(rightPos.x).toBeGreaterThanOrEqual(cxCenter + outerRadius + 16);
+
+    // Left-side segment (180 deg) goes strictly left of ring
+    const leftPos = computeOuterTooltipPlacement({
+      containerRect: centerRect,
+      outerRadius,
+      midAngle: 180,
+      tooltipSize,
+      viewport: desktopViewport,
+    });
+    expect(leftPos.mode).toBe('floating');
+    expect(leftPos.placement).toBe('left');
+    expect(leftPos.x + tooltipSize.width).toBeLessThanOrEqual(cxCenter - outerRadius - 16);
+
+    // Right-column dashboard card near viewport right edge: hovering right segment flips away from edge without touching ring
+    const rightColRect = { left: 1060, top: 260, width: 340, height: 220 };
+    const cyRightCol = rightColRect.top + rightColRect.height / 2;
+    const cxRightCol = rightColRect.left + rightColRect.width / 2;
+    const clampedPos = computeOuterTooltipPlacement({
+      containerRect: rightColRect,
+      outerRadius,
+      midAngle: 330,
+      tooltipSize,
+      viewport: { width: 1440, height: 900 },
+    });
+    expect(clampedPos.mode).toBe('floating');
+    expect(clampedPos.x + tooltipSize.width).toBeLessThanOrEqual(1440 - 12);
+    // Verify non-intersection with ring bounding circle
+    const ringLeft = cxRightCol - outerRadius;
+    const ringRight = cxRightCol + outerRadius;
+    const ringTop = cyRightCol - outerRadius;
+    const ringBottom = cyRightCol + outerRadius;
+    const overlapsRing =
+      clampedPos.x + tooltipSize.width > ringLeft &&
+      clampedPos.x < ringRight &&
+      clampedPos.y + tooltipSize.height > ringTop &&
+      clampedPos.y < ringBottom;
+    expect(overlapsRing).toBe(false);
+
+    // Mobile viewport (< 768px) switches to docked info card below chart
+    const mobilePos = computeOuterTooltipPlacement({
+      containerRect: { left: 16, top: 120, width: 340, height: 200 },
+      outerRadius,
+      midAngle: 45,
+      tooltipSize,
+      viewport: { width: 390, height: 844 },
+    });
+    expect(mobilePos.mode).toBe('docked');
+  });
+
+  it('renders InteractiveDoughnutChart for long categories & payment statuses and toggles tooltip on hover/focus/leave', async () => {
+    const categorySegs = [
+      {
+        name: 'Enterprise Cloud Hosting & Infrastructure Services',
+        value: 1450000,
+        amount: 1450000,
+        color: '#059669',
+        tooltipSubtitle: 'Expense category share',
+        tooltipRows: [
+          { label: 'Category Spend', value: '₹14,50,000.00', emphasize: true },
+          { label: 'Share of Total', value: '72.5%' },
+        ],
+        tooltipFooter: { label: 'Total Expenses', value: '₹20,00,000.00' },
+        legendRightText: '72.5% • ₹14,50,000.00',
+      },
+      {
+        name: 'Legal & Compliance Advisory',
+        value: 550000,
+        amount: 550000,
+        color: '#2563eb',
+        tooltipSubtitle: 'Expense category share',
+        tooltipRows: [
+          { label: 'Category Spend', value: '₹5,50,000.00', emphasize: true },
+          { label: 'Share of Total', value: '27.5%' },
+        ],
+        tooltipFooter: { label: 'Total Expenses', value: '₹20,00,000.00' },
+        legendRightText: '27.5% • ₹5,50,000.00',
+      },
+    ];
+
+    render(
+      <MotionConfig reducedMotion="always">
+        <InteractiveDoughnutChart
+          ariaLabel="Expense Category Breakdown Doughnut Chart"
+          segments={categorySegs}
+          centerLabel="Total Expenses"
+          centerValue="₹20.0L"
+        />
+      </MotionConfig>
+    );
+
+    // Protected center label is visible
+    expect(screen.getByText('Total Expenses')).toBeInTheDocument();
+    expect(screen.getByText('₹20.0L')).toBeInTheDocument();
+
+    // Hover / focus first and last segments via legend controls
+    const firstBtn = screen.getByRole('button', {
+      name: /Enterprise Cloud Hosting & Infrastructure Services/i,
+    });
+    fireEvent.mouseEnter(firstBtn);
+    expect(screen.getByRole('status')).toHaveTextContent('₹14,50,000.00');
+    expect(screen.getByRole('status')).toHaveTextContent('₹20,00,000.00');
+
+    const lastBtn = screen.getByRole('button', { name: /Legal & Compliance Advisory/i });
+    fireEvent.mouseEnter(lastBtn);
+    expect(screen.getByRole('status')).toHaveTextContent('₹5,50,000.00');
+    expect(screen.getByRole('status')).toHaveTextContent('27.5%');
+
+    // Leaving hides the active tooltip cleanly
+    fireEvent.mouseLeave(lastBtn);
+    await waitFor(() => {
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+  });
+
+  it('applies reusable hover-slide-text, hover-underline-ltr, and hover-nav-label classes cleanly across links, tables, and sidebar nav', () => {
+    localStorage.removeItem('fincore.sidebar.collapsed');
+    render(
+      <MemoryRouter initialEntries={['/expenses']}>
+        <MotionConfig reducedMotion="always">
+          <div>
+            <HoverSlideLink to="/reports">Open Reports</HoverSlideLink>
+            <DataTable
+              data={[{ _id: '1', ref: 'INV-001' }]}
+              columns={[{ key: 'ref', header: 'Invoice Ref', sortable: true }]}
+            />
+            <AppShell />
+          </div>
+        </MotionConfig>
+      </MemoryRouter>
+    );
+
+    const link = screen.getByRole('link', { name: /Open Reports/i });
+    expect(link.className).toContain('hover-underline-ltr');
+    expect(link.querySelector('.hover-slide-text')).toBeTruthy();
+
+    const sortBtn = screen.getByRole('button', { name: /Invoice Ref/i });
+    expect(sortBtn.querySelector('.hover-slide-text')).toBeTruthy();
+
+    const nestedLabel = screen.getByText('Vendor Expenses');
+    expect(nestedLabel.className).toContain('hover-nav-label');
+  });
+
+  it('applies centre-outward btn-wave classes on SubmitButton and ActionButton while excluding hover slide when disabled', () => {
+    render(
+      <MotionConfig reducedMotion="always">
+        <div>
+          <SubmitButton label="Save Vendor" />
+          <ActionButton variant="primary">Add Employee</ActionButton>
+          <ActionButton variant="secondary">Export CSV</ActionButton>
+          <ActionButton variant="danger" disabled>
+            Suspended Delete
+          </ActionButton>
+        </div>
+      </MotionConfig>
+    );
+
+    const submitBtn = screen.getByRole('button', { name: /Save Vendor/i });
+    expect(submitBtn.className).toContain('btn-wave');
+    expect(submitBtn.className).toContain('btn-wave-primary');
+
+    const addEmpBtn = screen.getByRole('button', { name: /Add Employee/i });
+    expect(addEmpBtn.className).toContain('btn-wave');
+    expect(addEmpBtn.className).toContain('btn-wave-primary');
+
+    const secBtn = screen.getByRole('button', { name: /Export CSV/i });
+    expect(secBtn.className).toContain('btn-wave');
+    expect(secBtn.className).toContain('btn-wave-secondary');
+
+    const disBtn = screen.getByRole('button', { name: /Suspended Delete/i });
+    expect(disBtn).toBeDisabled();
+    expect(disBtn.querySelector('.hover-slide-text')).toBeNull();
+  });
+});

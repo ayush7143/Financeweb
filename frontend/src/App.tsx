@@ -1,0 +1,192 @@
+import React, { lazy, Suspense } from 'react';
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { MotionConfig } from 'framer-motion';
+import { AuthProvider } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
+import { ToastProvider } from './context/ToastContext';
+import { AppShell } from './components/layout/AppShell';
+import { ProtectedRoute, GuestRoute } from './components/layout/ProtectedRoute';
+import { DashboardSkeleton } from './components/ui/Loaders';
+import { AppErrorBoundary, NotFoundPage } from './components/ui/ErrorPages';
+
+const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
+const RegisterPage = lazy(() => import('./pages/RegisterPage').then((m) => ({ default: m.RegisterPage })));
+const ForgotPasswordPage = lazy(() =>
+  import('./pages/AuthRecoveryPages').then((m) => ({ default: m.ForgotPasswordPage }))
+);
+const ResetPasswordPage = lazy(() =>
+  import('./pages/AuthRecoveryPages').then((m) => ({ default: m.ResetPasswordPage }))
+);
+const AuthSuccessPage = lazy(() =>
+  import('./pages/AuthRecoveryPages').then((m) => ({ default: m.AuthSuccessPage }))
+);
+const DashboardPage = lazy(() =>
+  import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage }))
+);
+const ExpensesPage = lazy(() =>
+  import('./pages/ExpensesPage').then((m) => ({ default: m.ExpensesPage }))
+);
+const VendorsPage = lazy(() =>
+  import('./pages/VendorsPage').then((m) => ({ default: m.VendorsPage }))
+);
+const EmployeesPage = lazy(() =>
+  import('./pages/EmployeesPage').then((m) => ({ default: m.EmployeesPage }))
+);
+const PayrollPage = lazy(() =>
+  import('./pages/PayrollPage').then((m) => ({ default: m.PayrollPage }))
+);
+const PaymentsPage = lazy(() =>
+  import('./pages/PaymentsPage').then((m) => ({ default: m.PaymentsPage }))
+);
+const InvoicesPage = lazy(() =>
+  import('./pages/InvoicesPage').then((m) => ({ default: m.InvoicesPage }))
+);
+const AccountingPage = lazy(() =>
+  import('./pages/AccountingPage').then((m) => ({ default: m.AccountingPage }))
+);
+const BudgetsIncomePage = lazy(() =>
+  import('./pages/BudgetsIncomePage').then((m) => ({ default: m.BudgetsIncomePage }))
+);
+const ReportsPage = lazy(() =>
+  import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage }))
+);
+const ApprovalsPage = lazy(() =>
+  import('./pages/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage }))
+);
+const AuditLogsPage = lazy(() =>
+  import('./pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage }))
+);
+const UsersPage = lazy(() => import('./pages/UsersPage').then((m) => ({ default: m.UsersPage })));
+const RolesPage = lazy(() => import('./pages/RolesPage').then((m) => ({ default: m.RolesPage })));
+const OrganizationsPage = lazy(() =>
+  import('./pages/OrganizationsPage').then((m) => ({ default: m.OrganizationsPage }))
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
+
+export const App: React.FC = () => {
+  return (
+    <MotionConfig reducedMotion="user">
+      <AppErrorBoundary>
+        <BrowserRouter>
+          <ThemeProvider>
+            <ToastProvider>
+              <AuthProvider>
+                <Suspense
+                  fallback={
+                    <div className="min-h-screen p-8 bg-slate-50 dark:bg-slate-950">
+                      <DashboardSkeleton />
+                    </div>
+                  }
+                >
+              <Routes>
+                <Route
+                  path="/login"
+                  element={
+                    <GuestRoute>
+                      <LoginPage />
+                    </GuestRoute>
+                  }
+                />
+                <Route
+                  path="/register"
+                  element={
+                    <GuestRoute>
+                      <RegisterPage />
+                    </GuestRoute>
+                  }
+                />
+                <Route
+                  path="/forgot-password"
+                  element={
+                    <GuestRoute>
+                      <ForgotPasswordPage />
+                    </GuestRoute>
+                  }
+                />
+                <Route
+                  path="/reset-password"
+                  element={
+                    <GuestRoute>
+                      <ResetPasswordPage />
+                    </GuestRoute>
+                  }
+                />
+                <Route path="/auth-success" element={<AuthSuccessPage />} />
+
+                <Route element={<ProtectedRoute />}>
+                  <Route element={<AppShell />}>
+                    <Route element={<ProtectedRoute permission="dashboard:read" />}>
+                      <Route index element={<DashboardPage />} />
+                    </Route>
+                    <Route element={<ProtectedRoute permission="expenses:read" />}>
+                      <Route path="expenses" element={<ExpensesPage />} />
+                    </Route>
+                    <Route element={<ProtectedRoute permission="vendors:read" />}>
+                      <Route path="vendors" element={<VendorsPage />} />
+                    </Route>
+                    <Route element={<ProtectedRoute permission="employees:read" />}>
+                      <Route path="employees" element={<EmployeesPage />} />
+                    </Route>
+                    <Route element={<ProtectedRoute permission="payroll:read" />}>
+                      <Route path="payroll" element={<PayrollPage />} />
+                    </Route>
+                    <Route element={<ProtectedRoute permission="payments:read" />}>
+                      <Route path="payments" element={<PaymentsPage />} />
+                    </Route>
+                    <Route element={<ProtectedRoute permission="invoices:read" />}>
+                      <Route path="invoices" element={<InvoicesPage />} />
+                    </Route>
+                    <Route element={<ProtectedRoute permission="accounting:read" />}>
+                      <Route path="accounting" element={<AccountingPage />} />
+                    </Route>
+                    <Route element={<ProtectedRoute permission={['budgets:read', 'income:read']} />}>
+                      <Route path="budgets" element={<BudgetsIncomePage />} />
+                    </Route>
+                    <Route element={<ProtectedRoute permission="reports:read" />}>
+                      <Route path="reports" element={<ReportsPage />} />
+                    </Route>
+                    <Route element={<ProtectedRoute permission="approvals:read" />}>
+                      <Route path="approvals" element={<ApprovalsPage />} />
+                    </Route>
+                    <Route
+                      element={
+                        <ProtectedRoute
+                          permission={[
+                            'audit.security.read',
+                            'audit.login.read',
+                            'audit.activity.read',
+                            'audit:read',
+                          ]}
+                        />
+                      }
+                    >
+                      <Route path="audit-logs" element={<AuditLogsPage />} />
+                    </Route>
+                    <Route element={<ProtectedRoute permission="users:read" />}>
+                      <Route path="users" element={<UsersPage />} />
+                    </Route>
+                    <Route element={<ProtectedRoute permission="roles:read" />}>
+                      <Route path="roles" element={<RolesPage />} />
+                    </Route>
+                    <Route element={<ProtectedRoute permission="organizations:read" />}>
+                      <Route path="organizations" element={<OrganizationsPage />} />
+                    </Route>
+                    <Route path="settings" element={<SettingsPage />} />
+                  </Route>
+                </Route>
+
+                <Route path="*" element={<NotFoundPage />} />
+              </Routes>
+            </Suspense>
+          </AuthProvider>
+        </ToastProvider>
+      </ThemeProvider>
+    </BrowserRouter>
+      </AppErrorBoundary>
+    </MotionConfig>
+  );
+};
+
+export default App;
