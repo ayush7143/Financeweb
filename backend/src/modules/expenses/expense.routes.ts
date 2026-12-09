@@ -1,7 +1,13 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { Expense, Vendor, Employee, getNextSequence } from '../../models';
-import { authenticate, asyncHandler, requirePermission, requireOrganization } from '../../middleware/auth';
+import {
+  authenticate,
+  asyncHandler,
+  requirePermission,
+  requireOrganization,
+  requireWorkspaceType,
+} from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { uploadAttachment, verifyDiskAttachmentsMagicBytes } from '../../middleware/upload';
 import { sendSuccess, sendPaginated } from '../../utils/apiResponse';
@@ -15,7 +21,7 @@ import { checkBudgetThresholdsForExpense, checkTransactionAnomaly } from '../aut
 import { createNotification } from '../notifications/notification.service';
 
 const router = Router();
-router.use(authenticate, requireOrganization);
+router.use(authenticate, requireOrganization, requireWorkspaceType(['company', 'personal']));
 
 router.get(
   '/',
@@ -75,7 +81,7 @@ router.get(
 );
 
 const createExpenseSchema = z.object({
-  expenseType: z.enum(['vendor', 'employee', 'salary']),
+  expenseType: z.enum(['vendor', 'employee', 'salary', 'personal']),
   category: z.string().min(1).max(80).trim(),
   department: z.string().max(80).trim().optional(),
   expenseDate: z.coerce.date(),
@@ -105,22 +111,27 @@ router.post(
   asyncHandler(async (req: Request, res: Response) => {
     const orgId = req.auth!.organizationId!;
     const body = req.body;
+    const isPersonal = req.auth!.workspaceType === 'personal';
+
+    if (isPersonal && (body.expenseType === 'vendor' || body.expenseType === 'salary')) {
+      throw new ForbiddenError('Vendor and salary expenses are only permitted inside a company workspace');
+    }
 
     if (body.expenseType === 'salary' && !req.auth!.access.permissions.includes('payroll:create') && !req.auth!.isSuperAdmin) {
       throw new ForbiddenError('Use the Payroll module or hold payroll:create permission for salary expenses');
     }
 
-    let resolvedVendorName = body.vendorName;
-    let resolvedGstin = body.gstin;
-    if (body.vendorId) {
+    let resolvedVendorName = isPersonal ? undefined : body.vendorName;
+    let resolvedGstin = isPersonal ? undefined : body.gstin;
+    if (!isPersonal && body.vendorId) {
       const vendor = await Vendor.findOne({ _id: body.vendorId, organizationId: orgId });
       if (!vendor) throw new BadRequestError('Selected vendor not found in this organization');
       resolvedVendorName = vendor.companyName;
       resolvedGstin = resolvedGstin || vendor.gstin;
     }
 
-    let resolvedEmployeeName = body.employeeName;
-    if (body.employeeId) {
+    let resolvedEmployeeName = isPersonal ? undefined : body.employeeName;
+    if (!isPersonal && body.employeeId) {
       const emp = await Employee.findOne({ _id: body.employeeId, organizationId: orgId });
       if (!emp) throw new BadRequestError('Selected employee not found in this organization');
       resolvedEmployeeName = emp.fullName;
@@ -159,18 +170,18 @@ router.post(
     const expense = await Expense.create({
       organizationId: orgId,
       expenseNumber,
-      expenseType: body.expenseType,
+      expenseType: isPersonal ? 'personal' : body.expenseType,
       category: body.category,
-      department: body.department || req.auth!.access.department,
+      department: isPersonal ? undefined : body.department || req.auth!.access.department,
       expenseDate: body.expenseDate,
       dueDate: body.dueDate,
       description: body.description,
       remarks: body.remarks,
-      vendorId: body.vendorId || null,
+      vendorId: isPersonal ? null : body.vendorId || null,
       vendorName: resolvedVendorName,
-      employeeId: body.employeeId || null,
+      employeeId: isPersonal ? null : body.employeeId || null,
       employeeName: resolvedEmployeeName || (body.expenseType === 'employee' ? req.auth!.name : undefined),
-      invoiceNumber: body.invoiceNumber,
+      invoiceNumber: isPersonal ? undefined : body.invoiceNumber,
       gstin: resolvedGstin,
       supplyType: body.isTaxable ? body.supplyType : 'exempt',
       isTaxInclusive: body.isTaxInclusive,
@@ -194,12 +205,12 @@ router.post(
       baseCurrencyGrossAmount: toDecimal128(taxCalc.baseCurrencyGrossAmount),
       baseCurrencyTdsAmount: toDecimal128(taxCalc.baseCurrencyTdsAmount),
       baseCurrencyNetPayable: toDecimal128(taxCalc.baseCurrencyNetPayable),
-      approvalStatus: body.submitForApproval ? 'Pending' : 'Draft',
-      paymentStatus: 'Not Paid',
+      approvalStatus: isPersonal ? 'Approved' : body.submitForApproval ? 'Pending' : 'Draft',
+      paymentStatus: isPersonal ? 'Fully Paid' : 'Not Paid',
       createdBy: req.auth!.userId,
     });
 
-    if (body.submitForApproval) {
+    if (!isPersonal && body.submitForApproval) {
       await initiateApprovalRequest({
         organizationId: orgId,
         entityType: 'expense',

@@ -1,12 +1,20 @@
 import { Router, Request, Response } from 'express';
 import { AuditLog, LoginHistory } from '../../models';
-import { authenticate, asyncHandler, requirePermission } from '../../middleware/auth';
+import {
+  authenticate,
+  asyncHandler,
+  requirePermission,
+  requireWorkspaceType,
+} from '../../middleware/auth';
 import { sendPaginated } from '../../utils/apiResponse';
 import { ForbiddenError } from '../../utils/errors';
 import { recordAuditLog } from './audit.service';
 
 const router = Router();
-router.use(authenticate);
+router.use(
+  authenticate,
+  requireWorkspaceType('company', { allowPlatformAdminWithoutWorkspace: true })
+);
 
 function resolveAuditOrgFilter(req: Request): Record<string, unknown> {
   if (req.auth!.isSuperAdmin) {

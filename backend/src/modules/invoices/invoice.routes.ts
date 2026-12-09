@@ -2,7 +2,13 @@ import { Router, Request, Response } from 'express';
 import Decimal from 'decimal.js';
 import { z } from 'zod';
 import { Invoice, Organization, Vendor, getNextSequence } from '../../models';
-import { authenticate, asyncHandler, requirePermission, requireOrganization } from '../../middleware/auth';
+import {
+  authenticate,
+  asyncHandler,
+  requirePermission,
+  requireOrganization,
+  requireWorkspaceType,
+} from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { uploadAttachment, verifyDiskAttachmentsMagicBytes } from '../../middleware/upload';
 import { sendSuccess, sendPaginated } from '../../utils/apiResponse';
@@ -13,7 +19,7 @@ import { generateInvoicePdfBuffer } from '../../services/pdf.service';
 import { recordAuditLog } from '../audit/audit.service';
 
 const router = Router();
-router.use(authenticate, requireOrganization);
+router.use(authenticate, requireOrganization, requireWorkspaceType('company'));
 
 router.get(
   '/',

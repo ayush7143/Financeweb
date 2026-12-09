@@ -94,8 +94,11 @@ async function buildUserPayload(userId: string, preferredOrgId?: string | null) 
   if (!user) throw new NotFoundError('User not found');
 
   let memberships = await UserMembership.find({ userId: user._id, status: 'active' })
-    .populate('organizationId', 'name slug status defaultCurrency gstin subscription')
-    .populate('roleIds', 'name slug permissions');
+    .populate(
+      'organizationId',
+      'name slug workspaceType ownerUserId status defaultCurrency gstin subscription planId'
+    )
+    .populate('roleIds', 'name slug workspaceScope permissions');
 
   let organizations: Array<{
     organization: unknown;
@@ -103,7 +106,17 @@ async function buildUserPayload(userId: string, preferredOrgId?: string | null) 
     department?: string;
     isDefault: boolean;
   }> = memberships
-    .filter((m) => m.organizationId)
+    .filter((m) => {
+      if (!m.organizationId) return false;
+      const orgDoc = m.organizationId as unknown as {
+        workspaceType?: string;
+        ownerUserId?: { equals?: (id: unknown) => boolean; toString?: () => string } | null;
+      };
+      if (orgDoc.workspaceType === 'personal') {
+        return Boolean(orgDoc.ownerUserId && String(orgDoc.ownerUserId) === user._id.toString());
+      }
+      return true;
+    })
     .map((m) => ({
       organization: m.organizationId,
       roles: m.roleIds,
@@ -112,7 +125,9 @@ async function buildUserPayload(userId: string, preferredOrgId?: string | null) 
     }));
 
   if (user.isSuperAdmin) {
-    const allOrgs = await Organization.find({}).select('name slug status defaultCurrency gstin subscription');
+    const allOrgs = await Organization.find({
+      $or: [{ workspaceType: { $ne: 'personal' } }, { ownerUserId: user._id }],
+    }).select('name slug workspaceType ownerUserId status defaultCurrency gstin subscription planId');
     organizations = allOrgs.map((org, idx) => ({
       organization: org,
       roles: [],
@@ -137,6 +152,15 @@ async function buildUserPayload(userId: string, preferredOrgId?: string | null) 
     (organizations[0]?.organization as { _id?: unknown } | undefined)?._id?.toString() ||
     null;
 
+  const activeEntry = organizations.find(
+    (o) => (o.organization as { _id?: unknown } | undefined)?._id?.toString() === activeOrgId
+  );
+  const activeWorkspaceType =
+    ((activeEntry?.organization as { workspaceType?: string } | undefined)?.workspaceType as
+      | 'company'
+      | 'personal'
+      | undefined) || (user.isSuperAdmin ? 'company' : null);
+
   const access = await resolveUserAccess(user._id, activeOrgId);
 
   return {
@@ -145,6 +169,8 @@ async function buildUserPayload(userId: string, preferredOrgId?: string | null) 
       name: user.name,
       email: user.email,
       isSuperAdmin: user.isSuperAdmin,
+      primaryAccountType: user.primaryAccountType,
+      onboardingCompleted: user.onboardingCompleted,
       status: user.status,
       phoneNumber: user.phoneNumber,
       avatarUrl: user.avatarUrl,
@@ -156,6 +182,7 @@ async function buildUserPayload(userId: string, preferredOrgId?: string | null) 
       lastPasswordResetAt: user.lastPasswordResetAt || null,
     },
     activeOrganizationId: activeOrgId,
+    activeWorkspaceType,
     organizations,
     access,
   };

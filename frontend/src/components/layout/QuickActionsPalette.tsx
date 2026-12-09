@@ -33,6 +33,7 @@ export interface QuickActionItem {
   category: 'Finance' | 'Approvals' | 'Reports' | 'Administration';
   to: string;
   permission?: string | string[];
+  workspace?: 'company' | 'personal';
   keywords: string;
   icon: React.ComponentType<{ className?: string }>;
 }
@@ -58,6 +59,7 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     category: 'Finance',
     to: '/invoices?action=new',
     permission: 'invoices:create',
+    workspace: 'company',
     keywords: 'invoice billing gst client customer',
     icon: FileText,
   },
@@ -68,6 +70,7 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     category: 'Finance',
     to: '/payments?action=new',
     permission: 'payments:create',
+    workspace: 'company',
     keywords: 'payment payout settlement transaction transfer',
     icon: CreditCard,
   },
@@ -78,6 +81,7 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     category: 'Finance',
     to: '/vendors?action=new',
     permission: 'vendors:create',
+    workspace: 'company',
     keywords: 'vendor supplier contractor onboarding',
     icon: Building2,
   },
@@ -88,6 +92,7 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     category: 'Finance',
     to: '/employees?action=new',
     permission: 'employees:create',
+    workspace: 'company',
     keywords: 'employee staff hr salary payroll member',
     icon: Users,
   },
@@ -98,6 +103,7 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     category: 'Finance',
     to: '/accounting?tab=journals&action=new',
     permission: 'accounting:create',
+    workspace: 'company',
     keywords: 'journal debit credit ledger accounting entry',
     icon: BookOpen,
   },
@@ -119,6 +125,7 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     category: 'Approvals',
     to: '/approvals',
     permission: 'approvals:read',
+    workspace: 'company',
     keywords: 'approval queue workflow pending decision',
     icon: CheckSquare,
   },
@@ -129,6 +136,7 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     category: 'Approvals',
     to: '/expenses',
     permission: 'expenses:approve',
+    workspace: 'company',
     keywords: 'review verify expense approve reject',
     icon: Receipt,
   },
@@ -139,6 +147,7 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     category: 'Approvals',
     to: '/approvals',
     permission: 'approvals:approve',
+    workspace: 'company',
     keywords: 'approve reject workflow signoff authorize',
     icon: CheckSquare,
   },
@@ -181,6 +190,7 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     category: 'Administration',
     to: '/users?action=new',
     permission: 'users:create',
+    workspace: 'company',
     keywords: 'user create invite account password access',
     icon: UserPlus,
   },
@@ -191,6 +201,7 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     category: 'Administration',
     to: '/roles?tab=matrix',
     permission: 'roles:read',
+    workspace: 'company',
     keywords: 'role rbac matrix custom role clone',
     icon: Shield,
   },
@@ -201,6 +212,7 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     category: 'Administration',
     to: '/roles?tab=assignments',
     permission: 'roles:manage',
+    workspace: 'company',
     keywords: 'permission delegate grant revoke matrix',
     icon: KeyRound,
   },
@@ -211,6 +223,7 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
     category: 'Administration',
     to: '/audit-logs',
     permission: ['audit.security.read', 'audit.login.read', 'audit.activity.read', 'audit:read'],
+    workspace: 'company',
     keywords: 'audit logs security login history activity compliance',
     icon: ShieldAlert,
   },
@@ -231,7 +244,9 @@ interface QuickActionsPaletteProps {
 }
 
 export const QuickActionsPalette: React.FC<QuickActionsPaletteProps> = ({ open, onClose }) => {
-  const { hasPermission } = useAuth();
+  const { hasPermission, activeWorkspaceType, activeOrganization } = useAuth();
+  const currentWorkspaceType =
+    activeWorkspaceType || activeOrganization?.workspaceType || 'company';
   const navigate = useNavigate();
   const reduced = useReducedMotion();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -248,8 +263,13 @@ export const QuickActionsPalette: React.FC<QuickActionsPaletteProps> = ({ open, 
   });
 
   const permittedActions = useMemo(
-    () => QUICK_ACTIONS.filter((a) => !a.permission || hasPermission(a.permission)),
-    [hasPermission]
+    () =>
+      QUICK_ACTIONS.filter(
+        (a) =>
+          (!a.workspace || a.workspace === currentWorkspaceType) &&
+          (!a.permission || hasPermission(a.permission))
+      ),
+    [hasPermission, currentWorkspaceType]
   );
 
   const filteredActions = useMemo(() => {

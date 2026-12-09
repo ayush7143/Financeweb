@@ -11,16 +11,23 @@ import {
   LoginHistory,
   AuditLog,
 } from '../../models';
-import { authenticate, asyncHandler, requirePermission, requireOrganization } from '../../middleware/auth';
+import {
+  authenticate,
+  asyncHandler,
+  requirePermission,
+  requireOrganization,
+  requireWorkspaceType,
+} from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { sendSuccess } from '../../utils/apiResponse';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { recordAuditLog } from '../audit/audit.service';
-import { AUDIT_ONLY_SUPERADMIN_KEYS } from '../rbac/rbac.catalog';
+import { AUDIT_ONLY_SUPERADMIN_KEYS, PLATFORM_ONLY_PERMISSION_KEYS } from '../rbac/rbac.catalog';
+import { countActiveCompanySuperAdmins } from '../rbac/rbac.service';
 import { sendResetEmail } from '../../services/email.service';
 
 const router = Router();
-router.use(authenticate);
+router.use(authenticate, requireWorkspaceType('company'));
 
 router.get(
   '/',
@@ -107,16 +114,37 @@ router.post(
       throw new BadRequestError('One or more roles are invalid for this organization');
     }
 
-    // Prevent non-SuperAdmin from assigning super_admin or audit permissions
+    // Prevent non-SuperAdmin from assigning super_admin, platform/personal roles, or unauthorized permissions
     if (!req.auth!.isSuperAdmin && roles.some((r) => r.slug === 'super_admin')) {
       throw new ForbiddenError('Only Super Admins can assign the Super Admin role');
     }
+    if (roles.some((r) => r.workspaceScope === 'platform' || r.workspaceScope === 'personal' || r.slug === 'individual_owner')) {
+      throw new ForbiddenError('Only company-scoped roles can be assigned inside a company organization');
+    }
+    if (
+      !req.auth!.isSuperAdmin &&
+      roles.some((r) => r.slug === 'company_super_admin') &&
+      !req.auth!.access.roleSlugs.includes('company_super_admin')
+    ) {
+      throw new ForbiddenError('Only Platform Super Admin or a Company Super Admin may assign Company Super Admin');
+    }
     if (!req.auth!.isSuperAdmin) {
-      const hasAuditPerms = roles.some((r) =>
-        (r.permissions || []).some((p) => AUDIT_ONLY_SUPERADMIN_KEYS.includes(p))
+      const callerPerms = new Set(req.auth!.access.permissions);
+      const hasUnauthorized = roles.some((r) =>
+        (r.permissions || []).some(
+          (p) => PLATFORM_ONLY_PERMISSION_KEYS.includes(p) || !callerPerms.has(p)
+        )
       );
-      if (hasAuditPerms) {
-        throw new ForbiddenError('Only Super Admin may assign roles with audit history access');
+      if (hasUnauthorized) {
+        throw new ForbiddenError('Cannot assign roles containing permissions beyond your authority');
+      }
+      if (!req.auth!.access.roleSlugs.includes('company_super_admin')) {
+        const hasAuditPerms = roles.some((r) =>
+          (r.permissions || []).some((p) => AUDIT_ONLY_SUPERADMIN_KEYS.includes(p))
+        );
+        if (hasAuditPerms) {
+          throw new ForbiddenError('Only Super Admin may assign roles with audit history access');
+        }
       }
     }
 
@@ -280,6 +308,13 @@ router.patch(
     }).populate('roleIds', 'slug');
     if (!membership) throw new NotFoundError('User membership not found');
 
+    if (req.body.status === 'suspended') {
+      const csaState = await countActiveCompanySuperAdmins(orgId);
+      if (csaState.holderUserIds.has(targetUser._id.toString()) && csaState.total <= 1) {
+        throw new BadRequestError('Cannot suspend the last active Company Super Admin in this organization');
+      }
+    }
+
     const prevStatus = membership.status;
     membership.status = req.body.status;
     await membership.save();
@@ -367,6 +402,11 @@ router.delete(
     }
 
     const orgId = req.auth!.organizationId!;
+    const csaState = await countActiveCompanySuperAdmins(orgId);
+    if (csaState.holderUserIds.has(targetUser._id.toString()) && csaState.total <= 1) {
+      throw new BadRequestError('Cannot remove the last active Company Super Admin from this organization');
+    }
+
     const deleted = await UserMembership.findOneAndDelete({
       userId: req.params.userId,
       organizationId: orgId,

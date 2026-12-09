@@ -123,22 +123,22 @@ export const App: React.FC = () => {
                     <Route element={<ProtectedRoute permission="expenses:read" />}>
                       <Route path="expenses" element={<ExpensesPage />} />
                     </Route>
-                    <Route element={<ProtectedRoute permission="vendors:read" />}>
+                    <Route element={<ProtectedRoute permission="vendors:read" workspace="company" />}>
                       <Route path="vendors" element={<VendorsPage />} />
                     </Route>
-                    <Route element={<ProtectedRoute permission="employees:read" />}>
+                    <Route element={<ProtectedRoute permission="employees:read" workspace="company" />}>
                       <Route path="employees" element={<EmployeesPage />} />
                     </Route>
-                    <Route element={<ProtectedRoute permission="payroll:read" />}>
+                    <Route element={<ProtectedRoute permission="payroll:read" workspace="company" />}>
                       <Route path="payroll" element={<PayrollPage />} />
                     </Route>
-                    <Route element={<ProtectedRoute permission="payments:read" />}>
+                    <Route element={<ProtectedRoute permission="payments:read" workspace="company" />}>
                       <Route path="payments" element={<PaymentsPage />} />
                     </Route>
-                    <Route element={<ProtectedRoute permission="invoices:read" />}>
+                    <Route element={<ProtectedRoute permission="invoices:read" workspace="company" />}>
                       <Route path="invoices" element={<InvoicesPage />} />
                     </Route>
-                    <Route element={<ProtectedRoute permission="accounting:read" />}>
+                    <Route element={<ProtectedRoute permission="accounting:read" workspace="company" />}>
                       <Route path="accounting" element={<AccountingPage />} />
                     </Route>
                     <Route element={<ProtectedRoute permission={['budgets:read', 'income:read']} />}>
@@ -147,12 +147,13 @@ export const App: React.FC = () => {
                     <Route element={<ProtectedRoute permission="reports:read" />}>
                       <Route path="reports" element={<ReportsPage />} />
                     </Route>
-                    <Route element={<ProtectedRoute permission="approvals:read" />}>
+                    <Route element={<ProtectedRoute permission="approvals:read" workspace="company" />}>
                       <Route path="approvals" element={<ApprovalsPage />} />
                     </Route>
                     <Route
                       element={
                         <ProtectedRoute
+                          workspace="company"
                           permission={[
                             'audit.security.read',
                             'audit.login.read',
@@ -164,13 +165,13 @@ export const App: React.FC = () => {
                     >
                       <Route path="audit-logs" element={<AuditLogsPage />} />
                     </Route>
-                    <Route element={<ProtectedRoute permission="users:read" />}>
+                    <Route element={<ProtectedRoute permission="users:read" workspace="company" />}>
                       <Route path="users" element={<UsersPage />} />
                     </Route>
-                    <Route element={<ProtectedRoute permission="roles:read" />}>
+                    <Route element={<ProtectedRoute permission="roles:read" workspace="company" />}>
                       <Route path="roles" element={<RolesPage />} />
                     </Route>
-                    <Route element={<ProtectedRoute permission="organizations:read" />}>
+                    <Route element={<ProtectedRoute permission="organizations:read" workspace="company" />}>
                       <Route path="organizations" element={<OrganizationsPage />} />
                     </Route>
                     <Route path="settings" element={<SettingsPage />} />

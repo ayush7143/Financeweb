@@ -239,7 +239,7 @@ export async function postExpenseApprovalJournal(params: {
   organizationId: string;
   expenseId: string;
   expenseNumber: string;
-  expenseType: 'vendor' | 'employee' | 'salary';
+  expenseType: 'vendor' | 'employee' | 'salary' | 'personal';
   expenseDate: Date;
   baseAmount: string | number;
   taxAmount: string | number;
@@ -248,6 +248,9 @@ export async function postExpenseApprovalJournal(params: {
   actorId: string;
   session?: ClientSession | null;
 }) {
+  if (params.expenseType === 'personal') {
+    return null;
+  }
   const expenseCode =
     params.expenseType === 'salary'
       ? '5200'

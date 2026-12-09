@@ -4,13 +4,19 @@ import * as ss from 'simple-statistics';
 import { z } from 'zod';
 import { env } from '../../config/env';
 import { Expense, Income } from '../../models';
-import { authenticate, asyncHandler, requirePermission, requireOrganization } from '../../middleware/auth';
+import {
+  authenticate,
+  asyncHandler,
+  requirePermission,
+  requireOrganization,
+  requireWorkspaceType,
+} from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { sendSuccess } from '../../utils/apiResponse';
 import { addMoney, subMoney } from '../../utils/money';
 
 const router = Router();
-router.use(authenticate, requireOrganization);
+router.use(authenticate, requireOrganization, requireWorkspaceType(['company', 'personal']));
 
 const openai = env.OPENAI_API_KEY ? new OpenAI({ apiKey: env.OPENAI_API_KEY }) : null;
 

@@ -7,12 +7,18 @@ import {
   ApprovalRequest,
   SalaryRecord,
 } from '../../models';
-import { authenticate, asyncHandler, requirePermission, requireOrganization } from '../../middleware/auth';
+import {
+  authenticate,
+  asyncHandler,
+  requirePermission,
+  requireOrganization,
+  requireWorkspaceType,
+} from '../../middleware/auth';
 import { sendSuccess } from '../../utils/apiResponse';
 import { addMoney, subMoney, toDecimal } from '../../utils/money';
 
 const router = Router();
-router.use(authenticate, requireOrganization);
+router.use(authenticate, requireOrganization, requireWorkspaceType(['company', 'personal']));
 
 router.get(
   '/summary',
@@ -45,6 +51,8 @@ router.get(
       expenseScope.createdBy = req.auth!.userId;
     }
 
+    const isPersonal = req.auth!.workspaceType === 'personal';
+
     const [
       periodExpenses,
       monthExpenses,
@@ -63,28 +71,30 @@ router.get(
       req.auth!.access.isOwnScopedOnly
         ? Promise.resolve([])
         : Income.find({ organizationId: orgId, date: { $gte: startDate, $lte: endDate }, status: 'Received' }),
-      req.auth!.access.isOwnScopedOnly
+      req.auth!.access.isOwnScopedOnly || isPersonal
         ? Promise.resolve([])
         : Payment.find({ organizationId: orgId, paidAt: { $gte: startDate, $lte: endDate }, status: 'Completed' }),
-      req.auth!.access.isOwnScopedOnly
+      req.auth!.access.isOwnScopedOnly || isPersonal
         ? Promise.resolve([])
         : Invoice.find({
             organizationId: orgId,
             status: { $in: ['Issued', 'Partially Paid', 'Overdue'] },
           }),
-      ApprovalRequest.find({
-        organizationId: orgId,
-        status: { $in: ['Pending', 'Escalated'] },
-        ...(req.auth!.access.isOwnScopedOnly ? { requestedBy: req.auth!.userId } : {}),
-      })
-        .populate('requestedBy', 'name email')
-        .sort({ createdAt: -1 })
-        .limit(8),
+      isPersonal
+        ? Promise.resolve([])
+        : ApprovalRequest.find({
+            organizationId: orgId,
+            status: { $in: ['Pending', 'Escalated'] },
+            ...(req.auth!.access.isOwnScopedOnly ? { requestedBy: req.auth!.userId } : {}),
+          })
+            .populate('requestedBy', 'name email')
+            .sort({ createdAt: -1 })
+            .limit(8),
       Expense.find(expenseScope).sort({ expenseDate: -1, createdAt: -1 }).limit(8),
       req.auth!.access.isOwnScopedOnly
         ? Promise.resolve([])
         : Income.find({ organizationId: orgId }).sort({ date: -1, createdAt: -1 }).limit(5),
-      req.auth!.access.isOwnScopedOnly
+      req.auth!.access.isOwnScopedOnly || isPersonal
         ? Promise.resolve([])
         : SalaryRecord.find({ organizationId: orgId, year }),
     ]);
@@ -247,6 +257,7 @@ router.get(
       monthlyTrend,
       recentTransactions,
       pendingApprovalQueue: pendingApprovals,
+      workspaceType: req.auth!.workspaceType,
       filters: { year, month, startDate, endDate },
     });
   })

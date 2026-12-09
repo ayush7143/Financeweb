@@ -16,6 +16,7 @@ import {
   SalaryRecord,
   JournalEntry,
   AuditLog,
+  RoleAssignmentHistory,
 } from '../models';
 import { env } from '../config/env';
 import { logger } from '../config/logger';
@@ -666,4 +667,212 @@ export async function runPhaseAWorkspaceMigration(
     rolesUpdated: report.rolesUpdated,
   });
   return report;
+}
+
+export interface CompanySuperAdminMappingCandidate {
+  organizationId: string;
+  organizationName: string;
+  status:
+    | 'already_has_company_super_admin'
+    | 'ready_to_promote'
+    | 'promoted'
+    | 'manual_review_required'
+    | 'no_eligible_admin';
+  reason: string;
+  eligibleUserId: string | null;
+  eligibleUserEmail: string | null;
+  adminCandidateEmails: string[];
+}
+
+export interface CompanySuperAdminMappingReport {
+  apply: boolean;
+  organizationsInspected: number;
+  alreadyConfiguredCount: number;
+  readyOrPromotedCount: number;
+  manualReviewCount: number;
+  results: CompanySuperAdminMappingCandidate[];
+}
+
+/**
+ * Safely plans (or when explicitly authorized with `apply: true`, performs) promotion
+ * from legacy `admin` to `company_super_admin` ONLY when deterministic authority
+ * checks pass (single unrestricted active admin OR verified organization `createdBy`).
+ * Never removes existing roles, custom roles, memberships, passwords, or financial data.
+ */
+export async function planSafeCompanySuperAdminMapping(
+  options: { apply?: boolean } = {}
+): Promise<CompanySuperAdminMappingReport> {
+  const apply = options.apply === true;
+  const [adminRole, csaRole] = await Promise.all([
+    Role.findOne({ slug: 'admin', organizationId: null }),
+    Role.findOne({ slug: 'company_super_admin', organizationId: null }),
+  ]);
+
+  if (!csaRole) {
+    throw new Error('company_super_admin system role must be synced before mapping');
+  }
+
+  const companyOrgs = await Organization.find({
+    workspaceType: { $ne: 'personal' },
+    status: 'active',
+  }).select('_id name createdBy');
+
+  const results: CompanySuperAdminMappingCandidate[] = [];
+  let alreadyConfiguredCount = 0;
+  let readyOrPromotedCount = 0;
+  let manualReviewCount = 0;
+
+  for (const org of companyOrgs) {
+    const activeMemberships = await UserMembership.find({
+      organizationId: org._id,
+      status: 'active',
+    }).populate('userId', 'name email status isSuperAdmin');
+
+    const hasExistingCsa = activeMemberships.some((m) => {
+      const u = m.userId as unknown as { status?: string; isSuperAdmin?: boolean } | null;
+      return (
+        u &&
+        u.status === 'active' &&
+        !u.isSuperAdmin &&
+        m.roleIds.some((rid) => rid.equals(csaRole._id))
+      );
+    });
+
+    if (hasExistingCsa) {
+      alreadyConfiguredCount += 1;
+      results.push({
+        organizationId: org._id.toString(),
+        organizationName: org.name,
+        status: 'already_has_company_super_admin',
+        reason: 'Active Company Super Admin already assigned',
+        eligibleUserId: null,
+        eligibleUserEmail: null,
+        adminCandidateEmails: [],
+      });
+      continue;
+    }
+
+    const adminCandidates = adminRole
+      ? activeMemberships.filter((m) => {
+          const u = m.userId as unknown as {
+            _id?: mongoose.Types.ObjectId;
+            status?: string;
+            isSuperAdmin?: boolean;
+          } | null;
+          if (!u || u.status !== 'active' || u.isSuperAdmin) return false;
+          if (!m.roleIds.some((rid) => rid.equals(adminRole._id))) return false;
+          if (m.deniedPermissions && m.deniedPermissions.length > 0) return false;
+          return true;
+        })
+      : [];
+
+    if (adminCandidates.length === 0) {
+      results.push({
+        organizationId: org._id.toString(),
+        organizationName: org.name,
+        status: 'no_eligible_admin',
+        reason: 'No unrestricted active non-SuperAdmin admin membership found',
+        eligibleUserId: null,
+        eligibleUserEmail: null,
+        adminCandidateEmails: [],
+      });
+      continue;
+    }
+
+    const creatorCandidate = org.createdBy
+      ? adminCandidates.find((m) => {
+          const u = m.userId as unknown as { _id: mongoose.Types.ObjectId };
+          return u._id.equals(org.createdBy!);
+        })
+      : undefined;
+
+    const chosen =
+      creatorCandidate || (adminCandidates.length === 1 ? adminCandidates[0] : undefined);
+
+    const candidateEmails = adminCandidates.map(
+      (m) => (m.userId as unknown as { email: string }).email
+    );
+
+    if (!chosen) {
+      manualReviewCount += 1;
+      results.push({
+        organizationId: org._id.toString(),
+        organizationName: org.name,
+        status: 'manual_review_required',
+        reason:
+          'Multiple active admins exist without verified createdBy match; requires manual selection',
+        eligibleUserId: null,
+        eligibleUserEmail: null,
+        adminCandidateEmails: candidateEmails,
+      });
+      continue;
+    }
+
+    const chosenUser = chosen.userId as unknown as {
+      _id: mongoose.Types.ObjectId;
+      name: string;
+      email: string;
+    };
+
+    if (!apply) {
+      readyOrPromotedCount += 1;
+      results.push({
+        organizationId: org._id.toString(),
+        organizationName: org.name,
+        status: 'ready_to_promote',
+        reason: creatorCandidate
+          ? 'Verified organization creator with active unrestricted admin membership'
+          : 'Sole unrestricted active admin in organization',
+        eligibleUserId: chosenUser._id.toString(),
+        eligibleUserEmail: chosenUser.email,
+        adminCandidateEmails: candidateEmails,
+      });
+      continue;
+    }
+
+    if (!chosen.roleIds.some((rid) => rid.equals(csaRole._id))) {
+      chosen.roleIds.push(csaRole._id);
+      await chosen.save();
+
+      await RoleAssignmentHistory.create({
+        organizationId: org._id,
+        targetUserId: chosenUser._id,
+        targetUserName: chosenUser.name,
+        targetUserEmail: chosenUser.email,
+        action: 'assigned',
+        module: 'roles',
+        previousRoles: ['admin'],
+        newRoles: ['admin', 'company_super_admin'],
+        previousPermissions: [],
+        newPermissions: [],
+        changedBy: chosenUser._id,
+        actingUserName: 'System Migration',
+        actingUserEmail: 'system@fincore.internal',
+        actingUserRole: 'Platform Migration',
+        reason: creatorCandidate
+          ? 'Safe mapping of verified organization creator to company_super_admin'
+          : 'Safe mapping of sole unrestricted active admin to company_super_admin',
+      });
+    }
+
+    readyOrPromotedCount += 1;
+    results.push({
+      organizationId: org._id.toString(),
+      organizationName: org.name,
+      status: 'promoted',
+      reason: 'Added company_super_admin while preserving existing admin & custom memberships',
+      eligibleUserId: chosenUser._id.toString(),
+      eligibleUserEmail: chosenUser.email,
+      adminCandidateEmails: candidateEmails,
+    });
+  }
+
+  return {
+    apply,
+    organizationsInspected: companyOrgs.length,
+    alreadyConfiguredCount,
+    readyOrPromotedCount,
+    manualReviewCount,
+    results,
+  };
 }

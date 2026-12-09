@@ -8,7 +8,13 @@ import {
   Payment,
   getNextSequence,
 } from '../../models';
-import { authenticate, asyncHandler, requirePermission, requireOrganization } from '../../middleware/auth';
+import {
+  authenticate,
+  asyncHandler,
+  requirePermission,
+  requireOrganization,
+  requireWorkspaceType,
+} from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { sendSuccess } from '../../utils/apiResponse';
 import { BadRequestError, NotFoundError, ConflictError } from '../../utils/errors';
@@ -20,7 +26,7 @@ import { postExpenseApprovalJournal, postPaymentJournal } from '../accounting/ac
 import { notifyRoleMembers } from '../notifications/notification.service';
 
 const router = Router();
-router.use(authenticate, requireOrganization);
+router.use(authenticate, requireOrganization, requireWorkspaceType('company'));
 
 router.get(
   '/runs',

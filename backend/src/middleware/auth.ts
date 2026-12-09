@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { env } from '../config/env';
-import { User, UserMembership, Organization } from '../models';
+import { User, UserMembership, Organization, WorkspaceType } from '../models';
 import { resolveUserAccess, EffectiveAccess } from '../modules/rbac/rbac.service';
 import { UnauthorizedError, ForbiddenError, BadRequestError } from '../utils/errors';
 
@@ -12,6 +12,8 @@ export interface AuthContext {
   name: string;
   isSuperAdmin: boolean;
   organizationId: string | null;
+  workspaceType: WorkspaceType | null;
+  ownerUserId: string | null;
   access: EffectiveAccess;
 }
 
@@ -81,6 +83,8 @@ export const authenticate = asyncHandler(async (req: Request, _res: Response, ne
 
   const requestedOrgId = (req.headers['x-organization-id'] as string | undefined)?.trim();
   let organizationId: string | null = null;
+  let workspaceType: WorkspaceType | null = null;
+  let ownerUserId: string | null = null;
 
   if (requestedOrgId) {
     if (!mongoose.isValidObjectId(requestedOrgId)) {
@@ -93,6 +97,14 @@ export const authenticate = asyncHandler(async (req: Request, _res: Response, ne
     if (org.status !== 'active' && !user.isSuperAdmin) {
       throw new ForbiddenError('Organization is suspended');
     }
+
+    const resolvedType: WorkspaceType = org.workspaceType || 'company';
+    if (resolvedType === 'personal') {
+      if (!org.ownerUserId || !org.ownerUserId.equals(user._id)) {
+        throw new ForbiddenError('Personal workspace is private to its owner');
+      }
+    }
+
     if (!user.isSuperAdmin) {
       const membership = await UserMembership.findOne({
         userId: user._id,
@@ -104,16 +116,35 @@ export const authenticate = asyncHandler(async (req: Request, _res: Response, ne
       }
     }
     organizationId = org._id.toString();
+    workspaceType = resolvedType;
+    ownerUserId = org.ownerUserId ? org.ownerUserId.toString() : null;
   } else {
     const defaultMembership =
       (await UserMembership.findOne({ userId: user._id, isDefault: true, status: 'active' })) ||
       (await UserMembership.findOne({ userId: user._id, status: 'active' }));
 
     if (defaultMembership) {
-      organizationId = defaultMembership.organizationId.toString();
+      const org = await Organization.findById(defaultMembership.organizationId);
+      if (org) {
+        const resolvedType: WorkspaceType = org.workspaceType || 'company';
+        const isPersonalOwned =
+          resolvedType !== 'personal' || (org.ownerUserId && org.ownerUserId.equals(user._id));
+        if (isPersonalOwned && (org.status === 'active' || user.isSuperAdmin)) {
+          organizationId = org._id.toString();
+          workspaceType = resolvedType;
+          ownerUserId = org.ownerUserId ? org.ownerUserId.toString() : null;
+        }
+      }
     } else if (user.isSuperAdmin) {
-      const firstOrg = await Organization.findOne({ status: 'active' });
-      organizationId = firstOrg ? firstOrg._id.toString() : null;
+      const firstOrg = await Organization.findOne({
+        status: 'active',
+        workspaceType: { $ne: 'personal' },
+      });
+      if (firstOrg) {
+        organizationId = firstOrg._id.toString();
+        workspaceType = firstOrg.workspaceType || 'company';
+        ownerUserId = firstOrg.ownerUserId ? firstOrg.ownerUserId.toString() : null;
+      }
     }
   }
 
@@ -125,6 +156,8 @@ export const authenticate = asyncHandler(async (req: Request, _res: Response, ne
     name: user.name,
     isSuperAdmin: user.isSuperAdmin,
     organizationId,
+    workspaceType,
+    ownerUserId,
     access,
   };
 
@@ -139,6 +172,40 @@ export function requireOrganization(req: Request, _res: Response, next: NextFunc
     return next(new BadRequestError('Active organization context is required'));
   }
   next();
+}
+
+export function requireWorkspaceType(
+  allowed: WorkspaceType | WorkspaceType[],
+  options: { allowPlatformAdminWithoutWorkspace?: boolean } = {}
+) {
+  const allowedTypes = Array.isArray(allowed) ? allowed : [allowed];
+
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    if (!req.auth) {
+      return next(new UnauthorizedError());
+    }
+
+    if (!req.auth.organizationId || !req.auth.workspaceType) {
+      if (options.allowPlatformAdminWithoutWorkspace && req.auth.isSuperAdmin) {
+        return next();
+      }
+      return next(new ForbiddenError('Active workspace context is required'));
+    }
+
+    if (req.auth.workspaceType === 'personal' && req.auth.ownerUserId !== req.auth.userId) {
+      return next(new ForbiddenError('Personal workspace access denied for non-owner'));
+    }
+
+    if (!allowedTypes.includes(req.auth.workspaceType)) {
+      return next(
+        new ForbiddenError(
+          `Access denied: this module requires a ${allowedTypes.join(' or ')} workspace`
+        )
+      );
+    }
+
+    next();
+  };
 }
 
 export function requireSuperAdmin(req: Request, _res: Response, next: NextFunction): void {

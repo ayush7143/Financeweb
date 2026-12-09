@@ -14,6 +14,7 @@ export const PERMISSION_ACTIONS = [
 
 export type PermissionAction = (typeof PERMISSION_ACTIONS)[number];
 export type PermissionScope = 'global' | 'organization' | 'department' | 'own';
+export type PermissionWorkspaceScope = 'platform' | 'company' | 'personal' | 'all';
 
 export interface IPermission extends Document<mongoose.Types.ObjectId> {
   key: string; // e.g., "expenses:approve"
@@ -21,6 +22,7 @@ export interface IPermission extends Document<mongoose.Types.ObjectId> {
   page?: string;
   action: PermissionAction;
   scope: PermissionScope;
+  workspaceScope: PermissionWorkspaceScope;
   description: string;
 }
 
@@ -34,6 +36,12 @@ const permissionSchema = new Schema<IPermission>(
       type: String,
       enum: ['global', 'organization', 'department', 'own'],
       default: 'organization',
+    },
+    workspaceScope: {
+      type: String,
+      enum: ['platform', 'company', 'personal', 'all'],
+      default: 'company',
+      index: true,
     },
     description: { type: String, required: true },
   },

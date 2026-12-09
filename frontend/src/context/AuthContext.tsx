@@ -6,13 +6,20 @@ import {
   setActiveOrganizationHeader,
   extractErrorMessage,
 } from '../api/client';
-import { AuthSessionData, EffectiveAccess, OrganizationSummary, UserSummary } from '../types';
+import {
+  AuthSessionData,
+  EffectiveAccess,
+  OrganizationSummary,
+  UserSummary,
+  WorkspaceType,
+} from '../types';
 
 interface AuthContextValue {
   user: UserSummary | null;
   organizations: AuthSessionData['organizations'];
   activeOrganizationId: string | null;
   activeOrganization: OrganizationSummary | null;
+  activeWorkspaceType: WorkspaceType | null;
   access: EffectiveAccess | null;
   isAuthenticated: boolean;
   isLoading: boolean;
@@ -46,6 +53,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (data.refreshToken) setRefreshToken(data.refreshToken, rememberMe);
     if (data.activeOrganizationId) {
       setActiveOrganizationHeader(data.activeOrganizationId);
+    } else {
+      setActiveOrganizationHeader(null);
     }
     setSession(data);
   }, []);
@@ -56,6 +65,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const data = resp.data.data as AuthSessionData;
       if (data.activeOrganizationId) {
         setActiveOrganizationHeader(data.activeOrganizationId);
+      } else {
+        setActiveOrganizationHeader(null);
       }
       setSession(data);
     } catch {
@@ -120,6 +131,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setAuthToken(null);
       setRefreshToken(null);
+      setActiveOrganizationHeader(null);
       sessionStorage.removeItem('rememberMe');
       setSession(null);
     }
@@ -144,6 +156,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     session?.organizations.find((o) => o.organization._id === session.activeOrganizationId)
       ?.organization || null;
 
+  const activeWorkspaceType: WorkspaceType | null =
+    session?.activeWorkspaceType ??
+    activeOrganization?.workspaceType ??
+    (activeOrganization ? 'company' : session?.user?.isSuperAdmin ? 'company' : null);
+
   return (
     <AuthContext.Provider
       value={{
@@ -151,6 +168,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         organizations: session?.organizations || [],
         activeOrganizationId: session?.activeOrganizationId || null,
         activeOrganization,
+        activeWorkspaceType,
         access: session?.access || null,
         isAuthenticated: !!session?.user,
         isLoading,

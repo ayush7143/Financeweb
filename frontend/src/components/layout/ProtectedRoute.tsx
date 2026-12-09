@@ -5,8 +5,14 @@ import { AppBootLoader } from '../ui/Loaders';
 import { ForbiddenPage } from '../ui/ErrorPages';
 import { ForcedPasswordChangeScreen } from '../auth/ForcedPasswordChangeScreen';
 
-export const ProtectedRoute: React.FC<{ permission?: string | string[] }> = ({ permission }) => {
-  const { user, isAuthenticated, isLoading, hasPermission } = useAuth();
+import { WorkspaceType } from '../../types';
+
+export const ProtectedRoute: React.FC<{
+  permission?: string | string[];
+  workspace?: WorkspaceType;
+}> = ({ permission, workspace }) => {
+  const { user, activeWorkspaceType, activeOrganization, isAuthenticated, isLoading, hasPermission } =
+    useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -19,6 +25,13 @@ export const ProtectedRoute: React.FC<{ permission?: string | string[] }> = ({ p
 
   if (user?.mustChangePassword) {
     return <ForcedPasswordChangeScreen />;
+  }
+
+  const currentWorkspace: WorkspaceType =
+    activeWorkspaceType || activeOrganization?.workspaceType || 'company';
+
+  if (workspace && currentWorkspace !== workspace) {
+    return <ForbiddenPage />;
   }
 
   if (permission && !hasPermission(permission)) {

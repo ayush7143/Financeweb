@@ -4,7 +4,7 @@ import { defaultSchemaOptions } from './schemaHelpers';
 export interface IExpense extends Document<mongoose.Types.ObjectId> {
   organizationId: mongoose.Types.ObjectId;
   expenseNumber: string;
-  expenseType: 'vendor' | 'employee' | 'salary';
+  expenseType: 'vendor' | 'employee' | 'salary' | 'personal';
   category: string;
   department?: string;
   expenseDate: Date;
@@ -76,7 +76,12 @@ const expenseSchema = new Schema<IExpense>(
   {
     organizationId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true, index: true },
     expenseNumber: { type: String, required: true, trim: true },
-    expenseType: { type: String, enum: ['vendor', 'employee', 'salary'], required: true, index: true },
+    expenseType: {
+      type: String,
+      enum: ['vendor', 'employee', 'salary', 'personal'],
+      required: true,
+      index: true,
+    },
     category: { type: String, required: true, trim: true, index: true },
     department: { type: String, trim: true, index: true },
     expenseDate: { type: Date, required: true, index: true },

@@ -1,7 +1,13 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { Employee, getNextSequence } from '../../models';
-import { authenticate, asyncHandler, requirePermission, requireOrganization } from '../../middleware/auth';
+import {
+  authenticate,
+  asyncHandler,
+  requirePermission,
+  requireOrganization,
+  requireWorkspaceType,
+} from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { uploadExcelMemory } from '../../middleware/upload';
 import { sendSuccess, sendPaginated } from '../../utils/apiResponse';
@@ -16,7 +22,7 @@ import {
 } from '../../utils/bulkExcel';
 
 const router = Router();
-router.use(authenticate, requireOrganization);
+router.use(authenticate, requireOrganization, requireWorkspaceType('company'));
 
 function sanitizeEmployee(empDoc: unknown, canReadBank: boolean) {
   const obj =

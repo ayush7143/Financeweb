@@ -41,6 +41,7 @@ interface NavChild {
   to: string;
   label: string;
   permission?: string | string[];
+  workspace?: 'company' | 'personal';
 }
 
 interface NavGroup {
@@ -49,6 +50,7 @@ interface NavGroup {
   to: string;
   icon: React.ComponentType<{ className?: string }>;
   permission?: string | string[];
+  workspace?: 'company' | 'personal';
   children?: NavChild[];
 }
 
@@ -79,9 +81,9 @@ const NAV_GROUPS: NavGroup[] = [
     permission: 'expenses:read',
     children: [
       { to: '/expenses', label: 'All Expenses', permission: 'expenses:read' },
-      { to: '/expenses?type=vendor', label: 'Vendor Expenses', permission: 'expenses:read' },
-      { to: '/expenses?type=employee', label: 'Employee Expenses', permission: 'expenses:read' },
-      { to: '/expenses?type=salary', label: 'Salary Expenses', permission: 'expenses:read' },
+      { to: '/expenses?type=vendor', label: 'Vendor Expenses', permission: 'expenses:read', workspace: 'company' },
+      { to: '/expenses?type=employee', label: 'Employee Expenses', permission: 'expenses:read', workspace: 'company' },
+      { to: '/expenses?type=salary', label: 'Salary Expenses', permission: 'expenses:read', workspace: 'company' },
       { to: '/expenses?action=new', label: 'Submit Expense', permission: 'expenses:create' },
     ],
   },
@@ -91,6 +93,7 @@ const NAV_GROUPS: NavGroup[] = [
     to: '/vendors',
     icon: Building2,
     permission: 'vendors:read',
+    workspace: 'company',
     children: [
       { to: '/vendors', label: 'All Vendors', permission: 'vendors:read' },
       { to: '/vendors?action=new', label: 'Add Vendor', permission: 'vendors:create' },
@@ -102,6 +105,7 @@ const NAV_GROUPS: NavGroup[] = [
     to: '/employees',
     icon: Users,
     permission: 'employees:read',
+    workspace: 'company',
     children: [
       { to: '/employees', label: 'All Employees', permission: 'employees:read' },
       { to: '/employees?action=new', label: 'Add Employee', permission: 'employees:create' },
@@ -113,6 +117,7 @@ const NAV_GROUPS: NavGroup[] = [
     to: '/payroll',
     icon: Wallet,
     permission: 'payroll:read',
+    workspace: 'company',
   },
   {
     id: 'invoices',
@@ -120,6 +125,7 @@ const NAV_GROUPS: NavGroup[] = [
     to: '/invoices',
     icon: FileText,
     permission: 'invoices:read',
+    workspace: 'company',
     children: [
       { to: '/invoices', label: 'All Invoices', permission: 'invoices:read' },
       { to: '/invoices?action=new', label: 'Create Invoice', permission: 'invoices:create' },
@@ -131,6 +137,7 @@ const NAV_GROUPS: NavGroup[] = [
     to: '/payments',
     icon: CreditCard,
     permission: 'payments:read',
+    workspace: 'company',
     children: [
       { to: '/payments', label: 'All Payments', permission: 'payments:read' },
       { to: '/payments?action=new', label: 'Record Payment', permission: 'payments:create' },
@@ -142,6 +149,7 @@ const NAV_GROUPS: NavGroup[] = [
     to: '/accounting',
     icon: BookOpen,
     permission: 'accounting:read',
+    workspace: 'company',
     children: [
       { to: '/accounting?tab=accounts', label: 'Chart of Accounts', permission: 'accounting:read' },
       { to: '/accounting?tab=journals', label: 'Journal Entries', permission: 'accounting:read' },
@@ -160,8 +168,8 @@ const NAV_GROUPS: NavGroup[] = [
     children: [
       { to: '/reports?report=profit-loss', label: 'Profit & Loss', permission: 'reports:read' },
       { to: '/reports?report=expense-summary', label: 'Expense Summary', permission: 'reports:read' },
-      { to: '/reports?report=gst-summary', label: 'GST & Tax Report', permission: 'reports:read' },
-      { to: '/reports?report=salary-payroll', label: 'Payroll Report', permission: 'reports:read' },
+      { to: '/reports?report=gst-summary', label: 'GST & Tax Report', permission: 'reports:read', workspace: 'company' },
+      { to: '/reports?report=salary-payroll', label: 'Payroll Report', permission: 'reports:read', workspace: 'company' },
       { to: '/reports?report=budget-vs-actual', label: 'Budget vs Actual', permission: 'reports:read' },
     ],
   },
@@ -171,12 +179,14 @@ const NAV_GROUPS: NavGroup[] = [
     to: '/approvals',
     icon: CheckSquare,
     permission: 'approvals:read',
+    workspace: 'company',
   },
   {
     id: 'administration',
     label: 'Administration',
     to: '/users',
     icon: ShieldAlert,
+    workspace: 'company',
     permission: [
       'users:read',
       'roles:read',
@@ -250,11 +260,15 @@ export const AppShell: React.FC = () => {
     user,
     organizations,
     activeOrganizationId,
+    activeOrganization,
+    activeWorkspaceType,
     access,
     switchOrganization,
     logout,
     hasPermission,
   } = useAuth();
+  const currentWorkspaceType =
+    activeWorkspaceType || activeOrganization?.workspaceType || 'company';
   const { theme, toggleTheme } = useTheme();
   const reduced = useReducedMotion();
   const navigate = useNavigate();
@@ -349,13 +363,18 @@ export const AppShell: React.FC = () => {
 
   const visibleGroups = useMemo(() => {
     return NAV_GROUPS.map((g) => {
+      if (g.workspace && g.workspace !== currentWorkspaceType) return null;
       if (g.permission && !hasPermission(g.permission)) return null;
       if (!g.children) return g;
-      const permittedChildren = g.children.filter((c) => !c.permission || hasPermission(c.permission));
+      const permittedChildren = g.children.filter(
+        (c) =>
+          (!c.workspace || c.workspace === currentWorkspaceType) &&
+          (!c.permission || hasPermission(c.permission))
+      );
       if (permittedChildren.length === 0) return null;
       return { ...g, children: permittedChildren };
     }).filter((g): g is NavGroup => g !== null);
-  }, [hasPermission]);
+  }, [hasPermission, currentWorkspaceType]);
 
   const isChildActive = (to: string) => {
     const [path, query] = to.split('?');
@@ -764,7 +783,9 @@ export const AppShell: React.FC = () => {
               >
                 {organizations.map((item) => (
                   <option key={item.organization._id} value={item.organization._id}>
-                    {item.organization.name}
+                    {item.organization.workspaceType === 'personal'
+                      ? `${item.organization.name} (Personal)`
+                      : item.organization.name}
                   </option>
                 ))}
               </select>

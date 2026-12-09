@@ -7,15 +7,30 @@ import {
   UserMembership,
   RoleAssignmentHistory,
 } from '../../models';
-import { authenticate, asyncHandler, requirePermission, requireOrganization } from '../../middleware/auth';
+import {
+  authenticate,
+  asyncHandler,
+  requirePermission,
+  requireOrganization,
+  requireWorkspaceType,
+} from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { sendSuccess, sendPaginated } from '../../utils/apiResponse';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
-import { ALL_PERMISSION_KEYS, AUDIT_ONLY_SUPERADMIN_KEYS, SUPERADMIN_DELEGATED_ONLY_KEYS } from './rbac.catalog';
+import {
+  ALL_PERMISSION_KEYS,
+  AUDIT_ONLY_SUPERADMIN_KEYS,
+  PLATFORM_ONLY_PERMISSION_KEYS,
+  SUPERADMIN_DELEGATED_ONLY_KEYS,
+} from './rbac.catalog';
+import { countActiveCompanySuperAdmins } from './rbac.service';
 import { recordAuditLog } from '../audit/audit.service';
 
 const router = Router();
-router.use(authenticate);
+router.use(
+  authenticate,
+  requireWorkspaceType('company', { allowPlatformAdminWithoutWorkspace: true })
+);
 
 function assertAssignablePermissions(req: Request, requestedPerms: string[]): void {
   const invalidPerms = requestedPerms.filter((p) => !ALL_PERMISSION_KEYS.includes(p));
@@ -25,10 +40,24 @@ function assertAssignablePermissions(req: Request, requestedPerms: string[]): vo
 
   if (req.auth!.isSuperAdmin) return;
 
-  // Non-SuperAdmins cannot grant Super Admin-delegated permissions (audit/password mgmt) or escalate beyond their own permissions
-  const restrictedPrivileged = requestedPerms.filter((p) => SUPERADMIN_DELEGATED_ONLY_KEYS.includes(p));
-  if (restrictedPrivileged.length > 0) {
-    throw new ForbiddenError('Only Super Admin may delegate audit or password management permissions');
+  const platformRestricted = requestedPerms.filter((p) =>
+    PLATFORM_ONLY_PERMISSION_KEYS.includes(p)
+  );
+  if (platformRestricted.length > 0) {
+    throw new ForbiddenError(
+      `Only Platform Super Admin may grant platform-level permissions: ${platformRestricted.join(', ')}`
+    );
+  }
+
+  const isCompanySuperAdmin = req.auth!.access.roleSlugs.includes('company_super_admin');
+  if (!isCompanySuperAdmin) {
+    // Ordinary org roles cannot delegate Super Admin-delegated permissions (audit/password mgmt)
+    const restrictedPrivileged = requestedPerms.filter((p) =>
+      SUPERADMIN_DELEGATED_ONLY_KEYS.includes(p)
+    );
+    if (restrictedPrivileged.length > 0) {
+      throw new ForbiddenError('Only Super Admin may delegate audit or password management permissions');
+    }
   }
 
   const callerPerms = new Set(req.auth!.access.permissions);
@@ -85,6 +114,7 @@ router.get(
 const createRoleSchema = z.object({
   name: z.string().min(2).max(80).trim(),
   description: z.string().max(300).trim().optional(),
+  workspaceScope: z.enum(['platform', 'company', 'personal', 'all']).optional(),
   inheritsFrom: z.string().optional().nullable(),
   permissions: z.array(z.string()).default([]),
 });
@@ -96,6 +126,13 @@ router.post(
   validate({ body: createRoleSchema }),
   asyncHandler(async (req: Request, res: Response) => {
     const orgId = req.auth!.organizationId!;
+    if (
+      !req.auth!.isSuperAdmin &&
+      req.body.workspaceScope &&
+      req.body.workspaceScope !== 'company'
+    ) {
+      throw new ForbiddenError('Company administrators can only create company-scoped roles');
+    }
     assertAssignablePermissions(req, req.body.permissions);
 
     if (req.body.inheritsFrom) {
@@ -133,6 +170,7 @@ router.post(
       name: req.body.name,
       slug,
       organizationId: orgId,
+      workspaceScope: req.body.workspaceScope || 'company',
       isSystem: false,
       inheritsFrom: req.body.inheritsFrom || null,
       permissions: req.body.permissions,
@@ -193,6 +231,14 @@ router.post(
     if (source.slug === 'super_admin' && !req.auth!.isSuperAdmin) {
       throw new ForbiddenError('Only Super Admin may duplicate the Super Admin role');
     }
+    if (
+      !req.auth!.isSuperAdmin &&
+      (source.workspaceScope === 'platform' ||
+        source.workspaceScope === 'personal' ||
+        source.slug === 'individual_owner')
+    ) {
+      throw new ForbiddenError('Company administrators can only duplicate company-scoped roles');
+    }
 
     const requestedName =
       typeof req.body?.name === 'string' && req.body.name.trim().length >= 2
@@ -224,6 +270,7 @@ router.post(
       name: requestedName,
       slug,
       organizationId: orgId,
+      workspaceScope: source.workspaceScope === 'personal' ? 'company' : source.workspaceScope || 'company',
       isSystem: false,
       inheritsFrom: source.inheritsFrom && source.slug !== 'super_admin' ? source.inheritsFrom : null,
       permissions: permsToCopy,
@@ -285,11 +332,14 @@ router.put(
     const role = await Role.findById(req.params.roleId);
     if (!role) throw new NotFoundError('Role not found');
 
-    if (role.slug === 'super_admin') {
+    if (role.slug === 'super_admin' || role.slug === 'company_super_admin' || role.slug === 'individual_owner') {
       if (req.body.isActive === false) {
-        throw new ForbiddenError('Super Admin system role cannot be deactivated');
+        throw new ForbiddenError('Core tier system roles cannot be deactivated');
       }
-      if (req.body.permissions) {
+      if (req.body.permissions && !req.auth!.isSuperAdmin) {
+        throw new ForbiddenError('System tier role permissions can only be adjusted by Platform Super Admin');
+      }
+      if (role.slug === 'super_admin' && req.body.permissions) {
         throw new ForbiddenError('Super Admin holds platform-wide authority and its permissions cannot be downgraded');
       }
     }
@@ -500,13 +550,37 @@ router.put(
     if (!req.auth!.isSuperAdmin && roles.some((r) => r.slug === 'super_admin')) {
       throw new ForbiddenError('Only Super Admins can assign the Super Admin role');
     }
+    if (roles.some((r) => r.workspaceScope === 'platform' || r.workspaceScope === 'personal' || r.slug === 'individual_owner')) {
+      throw new ForbiddenError('Platform or personal roles cannot be assigned inside a company membership');
+    }
+    if (
+      !req.auth!.isSuperAdmin &&
+      roles.some((r) => r.slug === 'company_super_admin') &&
+      !req.auth!.access.roleSlugs.includes('company_super_admin')
+    ) {
+      throw new ForbiddenError('Only Platform Super Admin or a Company Super Admin may assign Company Super Admin');
+    }
+
+    const newRoleSlugs = roles.map((r) => r.slug);
+    const prevRoles = (membership.roleIds as unknown as Array<{ slug: string }>).map((r) => r.slug);
+    if (prevRoles.includes('company_super_admin') && !newRoleSlugs.includes('company_super_admin')) {
+      const csaState = await countActiveCompanySuperAdmins(orgId);
+      if (csaState.holderUserIds.has(targetUser._id.toString()) && csaState.total <= 1) {
+        throw new BadRequestError('Cannot remove the last active Company Super Admin role in this organization');
+      }
+    }
 
     // Prevent non-SuperAdmins from escalating permissions via role assignment or directPermissions
     const combinedRolePerms = Array.from(new Set(roles.flatMap((r) => r.permissions || [])));
+    const isCallerCompanySuperAdmin = req.auth!.access.roleSlugs.includes('company_super_admin');
     if (!req.auth!.isSuperAdmin) {
-      if (combinedRolePerms.some((p) => SUPERADMIN_DELEGATED_ONLY_KEYS.includes(p))) {
+      if (
+        !isCallerCompanySuperAdmin &&
+        combinedRolePerms.some((p) => SUPERADMIN_DELEGATED_ONLY_KEYS.includes(p))
+      ) {
         throw new ForbiddenError('Only Super Admin may assign roles containing audit or password management permissions');
       }
+      assertAssignablePermissions(req, combinedRolePerms);
       if (req.body.directPermissions?.length) {
         assertAssignablePermissions(req, req.body.directPermissions);
       }
@@ -517,7 +591,6 @@ router.put(
       throw new ForbiddenError('Users cannot modify their own role or permissions');
     }
 
-    const prevRoles = (membership.roleIds as unknown as Array<{ slug: string }>).map((r) => r.slug);
     const prevDirect = [...membership.directPermissions];
 
     membership.roleIds = roles.map((r) => r._id);
@@ -533,7 +606,6 @@ router.put(
     membership.assignedBy = req.auth!.userId as unknown as typeof membership.assignedBy;
     await membership.save();
 
-    const newRoleSlugs = roles.map((r) => r.slug);
     const prevSet = new Set(prevDirect);
     const nextSet = new Set(membership.directPermissions);
     const grantedPerms = membership.directPermissions.filter((p) => !prevSet.has(p));
@@ -600,6 +672,9 @@ router.get(
 
     const filter: Record<string, unknown> = {};
     if (!req.auth!.isSuperAdmin) {
+      if (!req.auth!.organizationId) {
+        throw new ForbiddenError('Active organization context is required to view role history');
+      }
       filter.organizationId = req.auth!.organizationId;
     } else if (req.query.organizationId) {
       filter.organizationId = req.query.organizationId;

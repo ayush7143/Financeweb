@@ -1,8 +1,12 @@
+export type WorkspaceType = 'company' | 'personal';
+
 export interface UserSummary {
   id: string;
   name: string;
   email: string;
   isSuperAdmin: boolean;
+  primaryAccountType?: 'individual' | 'business';
+  onboardingCompleted?: boolean;
   status: 'active' | 'suspended' | 'invited';
   phoneNumber?: string;
   avatarUrl?: string;
@@ -18,6 +22,9 @@ export interface OrganizationSummary {
   _id: string;
   name: string;
   slug: string;
+  workspaceType?: WorkspaceType;
+  ownerUserId?: string | null;
+  planId?: string | null;
   status: 'active' | 'suspended';
   defaultCurrency: string;
   gstin?: string;
@@ -25,7 +32,7 @@ export interface OrganizationSummary {
   stateCode?: string;
   fiscalYearStartMonth?: number;
   subscription?: {
-    plan: 'starter' | 'growth' | 'enterprise';
+    plan: string;
     status: string;
     maxUsers: number;
     licenseKey: string;
@@ -35,6 +42,7 @@ export interface OrganizationSummary {
 
 export interface EffectiveAccess {
   isSuperAdmin: boolean;
+  workspaceType?: WorkspaceType | 'platform' | null;
   roleSlugs: string[];
   roleNames: string[];
   permissions: string[];
@@ -45,9 +53,10 @@ export interface EffectiveAccess {
 export interface AuthSessionData {
   user: UserSummary;
   activeOrganizationId: string | null;
+  activeWorkspaceType?: WorkspaceType | null;
   organizations: Array<{
     organization: OrganizationSummary;
-    roles: Array<{ _id: string; name: string; slug: string }>;
+    roles: Array<{ _id: string; name: string; slug: string; workspaceScope?: string }>;
     department?: string;
     isDefault: boolean;
   }>;

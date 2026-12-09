@@ -1,7 +1,13 @@
 import { Router, Request, Response } from 'express';
 import * as XLSX from 'xlsx';
 import { Expense, Income, getNextSequence } from '../../models';
-import { authenticate, asyncHandler, requirePermission, requireOrganization } from '../../middleware/auth';
+import {
+  authenticate,
+  asyncHandler,
+  requirePermission,
+  requireOrganization,
+  requireWorkspaceType,
+} from '../../middleware/auth';
 import { uploadExcelMemory } from '../../middleware/upload';
 import { sendSuccess } from '../../utils/apiResponse';
 import { BadRequestError } from '../../utils/errors';
@@ -9,7 +15,7 @@ import { calculateGstAndTds, toDecimal128 } from '../../utils/money';
 import { recordAuditLog } from '../audit/audit.service';
 
 const router = Router();
-router.use(authenticate, requireOrganization);
+router.use(authenticate, requireOrganization, requireWorkspaceType('company'));
 
 router.post(
   '/upload',

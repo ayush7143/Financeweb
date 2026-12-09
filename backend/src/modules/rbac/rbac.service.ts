@@ -1,9 +1,24 @@
 import mongoose from 'mongoose';
-import { Permission, Role, IRole, UserMembership, User } from '../../models';
-import { PERMISSION_CATALOG, DEFAULT_ROLES, ALL_PERMISSION_KEYS } from './rbac.catalog';
+import {
+  Permission,
+  Role,
+  IRole,
+  UserMembership,
+  User,
+  Organization,
+  WorkspaceType,
+} from '../../models';
+import {
+  PERMISSION_CATALOG,
+  DEFAULT_ROLES,
+  ALL_PERMISSION_KEYS,
+  PLATFORM_ONLY_PERMISSION_KEYS,
+  PERSONAL_SAFE_PERMISSION_KEYS,
+} from './rbac.catalog';
 
 export interface EffectiveAccess {
   isSuperAdmin: boolean;
+  workspaceType: WorkspaceType | 'platform' | null;
   roleSlugs: string[];
   roleNames: string[];
   permissions: string[];
@@ -12,7 +27,7 @@ export interface EffectiveAccess {
 }
 
 /**
- * Ensures the permission catalog and 7 default system roles exist in MongoDB.
+ * Ensures the permission catalog and default system roles exist in MongoDB.
  */
 export async function syncRbacCatalog(): Promise<void> {
   for (const perm of PERMISSION_CATALOG) {
@@ -31,6 +46,7 @@ export async function syncRbacCatalog(): Promise<void> {
           name: roleDef.name,
           slug: roleDef.slug,
           organizationId: null,
+          workspaceScope: roleDef.workspaceScope,
           isSystem: true,
           description: roleDef.description,
           permissions: roleDef.permissions,
@@ -79,10 +95,12 @@ async function collectRolePermissions(
   };
 }
 
+const PLATFORM_ONLY_SET = new Set(PLATFORM_ONLY_PERMISSION_KEYS);
+const PERSONAL_SAFE_SET = new Set(PERSONAL_SAFE_PERMISSION_KEYS);
+
 /**
- * Resolves effective permissions for a user within a given organization,
- * supporting Super Admin bypass, multiple roles, role inheritance,
- * direct permission grants, and explicit denies.
+ * Resolves effective permissions for a user within a given workspace/organization,
+ * enforcing three-level authorization (Platform Super Admin, Company Super Admin/roles, Individual Owner).
  */
 export async function resolveUserAccess(
   userId: string | mongoose.Types.ObjectId,
@@ -92,6 +110,7 @@ export async function resolveUserAccess(
   if (!user || user.status !== 'active') {
     return {
       isSuperAdmin: false,
+      workspaceType: null,
       roleSlugs: [],
       roleNames: [],
       permissions: [],
@@ -99,9 +118,15 @@ export async function resolveUserAccess(
     };
   }
 
+  const workspace = organizationId
+    ? await Organization.findById(organizationId).select('workspaceType ownerUserId status')
+    : null;
+  const resolvedWorkspaceType: WorkspaceType = workspace?.workspaceType || 'company';
+
   if (user.isSuperAdmin) {
     return {
       isSuperAdmin: true,
+      workspaceType: workspace ? resolvedWorkspaceType : 'platform',
       roleSlugs: ['super_admin'],
       roleNames: ['Super Admin'],
       permissions: ALL_PERMISSION_KEYS,
@@ -109,9 +134,25 @@ export async function resolveUserAccess(
     };
   }
 
-  if (!organizationId) {
+  if (!organizationId || !workspace) {
     return {
       isSuperAdmin: false,
+      workspaceType: null,
+      roleSlugs: [],
+      roleNames: [],
+      permissions: [],
+      isOwnScopedOnly: true,
+    };
+  }
+
+  // Personal workspace privacy guard: only the verified owner may hold permissions in a personal workspace
+  if (
+    resolvedWorkspaceType === 'personal' &&
+    (!workspace.ownerUserId || !workspace.ownerUserId.equals(user._id))
+  ) {
+    return {
+      isSuperAdmin: false,
+      workspaceType: 'personal',
       roleSlugs: [],
       roleNames: [],
       permissions: [],
@@ -128,6 +169,7 @@ export async function resolveUserAccess(
   if (!membership) {
     return {
       isSuperAdmin: false,
+      workspaceType: resolvedWorkspaceType,
       roleSlugs: [],
       roleNames: [],
       permissions: [],
@@ -153,9 +195,22 @@ export async function resolveUserAccess(
     permissionSet.delete(deniedPerm);
   }
 
-  // Employees without elevated financial/admin roles are restricted to their own records
+  // Defense-in-depth scope clamping:
+  // - Never grant platform-only keys to non-Platform-SuperAdmin users
+  // - In personal workspaces, strip all company-only & platform-only permissions
+  for (const permKey of Array.from(permissionSet)) {
+    if (PLATFORM_ONLY_SET.has(permKey)) {
+      permissionSet.delete(permKey);
+    } else if (resolvedWorkspaceType === 'personal' && !PERSONAL_SAFE_SET.has(permKey)) {
+      permissionSet.delete(permKey);
+    }
+  }
+
+  // Employees without elevated financial/admin roles are restricted to their own records in company workspaces;
+  // Verified personal workspace owners own their entire personal ledger cleanly.
   const elevatedSlugs = new Set([
     'super_admin',
+    'company_super_admin',
     'admin',
     'finance_manager',
     'accountant',
@@ -166,10 +221,42 @@ export async function resolveUserAccess(
 
   return {
     isSuperAdmin: false,
+    workspaceType: resolvedWorkspaceType,
     roleSlugs: Array.from(new Set(roleSlugs)),
     roleNames: Array.from(new Set(roleNames)),
     permissions: Array.from(permissionSet),
     department: membership.department,
-    isOwnScopedOnly: !hasElevatedRole,
+    isOwnScopedOnly: resolvedWorkspaceType === 'personal' ? false : !hasElevatedRole,
   };
+}
+
+/**
+ * Ensures an organization never loses its last active Company Super Admin
+ * (unless the organization actually has 0 Company Super Admins to begin with).
+ */
+export async function countActiveCompanySuperAdmins(
+  organizationId: string | mongoose.Types.ObjectId
+): Promise<{ total: number; holderUserIds: Set<string> }> {
+  const csaRole = await Role.findOne({ slug: 'company_super_admin', organizationId: null }).select(
+    '_id'
+  );
+  if (!csaRole) {
+    return { total: 0, holderUserIds: new Set() };
+  }
+
+  const memberships = await UserMembership.find({
+    organizationId,
+    status: 'active',
+    roleIds: csaRole._id,
+  }).populate('userId', 'status');
+
+  const activeHolderIds = new Set<string>();
+  for (const m of memberships) {
+    const u = m.userId as unknown as { _id?: mongoose.Types.ObjectId; status?: string } | null;
+    if (u && u._id && u.status === 'active') {
+      activeHolderIds.add(u._id.toString());
+    }
+  }
+
+  return { total: activeHolderIds.size, holderUserIds: activeHolderIds };
 }

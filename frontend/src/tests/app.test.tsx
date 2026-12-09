@@ -21,6 +21,7 @@ import { Modal } from '../components/ui/Modal';
 import { AnimatedTabs, HoverSlideLink } from '../components/motion/MotionPrimitives';
 import { LoginPage } from '../pages/LoginPage';
 import { RegisterPage } from '../pages/RegisterPage';
+import { ProtectedRoute } from '../components/layout/ProtectedRoute';
 import { extractErrorMessage } from '../api/client';
 import { AxiosError } from 'axios';
 import { AppShell } from '../components/layout/AppShell';
@@ -49,9 +50,16 @@ const mockSwitchOrganization = vi.fn();
 const mockLogout = vi.fn();
 const mockLogin = vi.fn();
 const mockRegister = vi.fn().mockResolvedValue(undefined);
+let mockActiveWorkspaceType: 'company' | 'personal' = 'company';
 const mockHasPermission = (p: string | string[]) => {
   const list = Array.isArray(p) ? p : [p];
-  return list.includes('expenses:read') || list.includes('expenses:create');
+  return (
+    list.includes('expenses:read') ||
+    list.includes('expenses:create') ||
+    list.includes('vendors:read') ||
+    list.includes('vendors:create') ||
+    list.includes('reports:read')
+  );
 };
 const mockReportGet = vi.fn().mockResolvedValue({
   data: {
@@ -104,7 +112,16 @@ vi.mock('../context/AuthContext', () => ({
     user: { id: 'u1', name: 'Test User', email: 'test@fincore.dev', isSuperAdmin: false },
     organizations: [],
     activeOrganizationId: null,
-    access: { isSuperAdmin: false, roleNames: ['Employee'], permissions: ['expenses:read', 'expenses:create'] },
+    activeOrganization: null,
+    activeWorkspaceType: mockActiveWorkspaceType,
+    isAuthenticated: true,
+    isLoading: false,
+    access: {
+      isSuperAdmin: false,
+      workspaceType: mockActiveWorkspaceType,
+      roleNames: [mockActiveWorkspaceType === 'personal' ? 'Individual Owner' : 'Employee'],
+      permissions: ['expenses:read', 'expenses:create', 'vendors:read', 'vendors:create', 'reports:read'],
+    },
     switchOrganization: mockSwitchOrganization,
     refreshProfile: mockRefreshProfile,
     logout: mockLogout,
@@ -754,5 +771,29 @@ describe('Enterprise UI Components', () => {
       fireEvent.click(submit);
     });
     expect(await screen.findByRole('alert')).toHaveTextContent('An account with this email already exists');
+  });
+
+  it('hides company-only QuickActions and blocks company ProtectedRoute when in personal workspace mode', () => {
+    mockActiveWorkspaceType = 'personal';
+    try {
+      render(
+        <MemoryRouter initialEntries={['/vendors']}>
+          <MotionConfig reducedMotion="always">
+            <div>
+              <ProtectedRoute permission="vendors:read" workspace="company" />
+              <QuickActionsPalette open={true} onClose={vi.fn()} />
+            </div>
+          </MotionConfig>
+        </MemoryRouter>
+      );
+
+      expect(screen.getByText(/Access Restricted/i)).toBeInTheDocument();
+      expect(screen.getByText('Add Expense')).toBeInTheDocument();
+      expect(screen.getByText('Financial Reports')).toBeInTheDocument();
+      expect(screen.queryByText('Add Vendor')).toBeNull();
+      expect(screen.queryByText('Add User')).toBeNull();
+    } finally {
+      mockActiveWorkspaceType = 'company';
+    }
   });
 });

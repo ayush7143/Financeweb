@@ -2,7 +2,13 @@ import { Router, Request, Response } from 'express';
 import Decimal from 'decimal.js';
 import { z } from 'zod';
 import { Account, JournalEntry } from '../../models';
-import { authenticate, asyncHandler, requirePermission, requireOrganization } from '../../middleware/auth';
+import {
+  authenticate,
+  asyncHandler,
+  requirePermission,
+  requireOrganization,
+  requireWorkspaceType,
+} from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { sendSuccess, sendPaginated } from '../../utils/apiResponse';
 import { toDecimal } from '../../utils/money';
@@ -13,7 +19,7 @@ import {
 } from './accounting.service';
 
 const router = Router();
-router.use(authenticate, requireOrganization);
+router.use(authenticate, requireOrganization, requireWorkspaceType('company'));
 
 router.get(
   '/accounts',

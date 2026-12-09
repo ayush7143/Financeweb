@@ -117,7 +117,7 @@ router.post(
 
 router.get(
   '/:id',
-  requirePermission(['organizations:read', 'settings:read'], { allowWithoutOrg: true }),
+  requirePermission(['organizations:read', 'settings:read']),
   asyncHandler(async (req: Request, res: Response) => {
     if (!req.auth!.isSuperAdmin && req.auth!.organizationId !== req.params.id) {
       throw new ForbiddenError('Cannot access another organization');
@@ -137,6 +137,9 @@ router.put(
     }
     const org = await Organization.findById(req.params.id);
     if (!org) throw new NotFoundError('Organization not found');
+    if (org.workspaceType === 'personal' && !req.auth!.isSuperAdmin) {
+      throw new ForbiddenError('Company organization endpoint cannot modify a personal workspace');
+    }
 
     const prev = { name: org.name, gstin: org.gstin, defaultCurrency: org.defaultCurrency };
     const allowedFields = [

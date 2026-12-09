@@ -1,4 +1,9 @@
-import { PermissionAction, PermissionScope } from '../../models/Permission';
+import {
+  PermissionAction,
+  PermissionScope,
+  PermissionWorkspaceScope,
+} from '../../models/Permission';
+import { RoleWorkspaceScope } from '../../models/Role';
 
 export interface PermissionDef {
   key: string;
@@ -6,7 +11,50 @@ export interface PermissionDef {
   page: string;
   action: PermissionAction;
   scope: PermissionScope;
+  workspaceScope: PermissionWorkspaceScope;
   description: string;
+}
+
+export const PLATFORM_ONLY_PERMISSION_KEYS = [
+  'organizations:create',
+  'organizations:delete',
+  'subscriptions:read',
+  'subscriptions:update',
+  'subscriptions:manage',
+];
+
+export const PERSONAL_SAFE_PERMISSION_KEYS = [
+  'dashboard:read',
+  'dashboard:export',
+  'expenses:create',
+  'expenses:read',
+  'expenses:update',
+  'expenses:delete',
+  'expenses:export',
+  'income:create',
+  'income:read',
+  'income:update',
+  'income:delete',
+  'income:export',
+  'budgets:create',
+  'budgets:read',
+  'budgets:update',
+  'budgets:delete',
+  'budgets:export',
+  'budgets:manage',
+  'reports:read',
+  'reports:export',
+  'settings:read',
+  'settings:update',
+];
+
+const PERSONAL_SAFE_SET = new Set(PERSONAL_SAFE_PERMISSION_KEYS);
+const PLATFORM_ONLY_SET = new Set(PLATFORM_ONLY_PERMISSION_KEYS);
+
+function inferWorkspaceScope(key: string): PermissionWorkspaceScope {
+  if (PLATFORM_ONLY_SET.has(key)) return 'platform';
+  if (PERSONAL_SAFE_SET.has(key)) return 'all';
+  return 'company';
 }
 
 const MODULES_STANDARD: Array<{
@@ -39,14 +87,18 @@ const MODULES_STANDARD: Array<{
 
 export const PERMISSION_CATALOG: PermissionDef[] = [
   ...MODULES_STANDARD.flatMap((m) =>
-    m.actions.map((action) => ({
-      key: `${m.module}:${action}`,
-      module: m.module,
-      page: m.page,
-      action,
-      scope: m.scope || 'organization',
-      description: `${action.toUpperCase()} access on ${m.page}`,
-    }))
+    m.actions.map((action) => {
+      const key = `${m.module}:${action}`;
+      return {
+        key,
+        module: m.module,
+        page: m.page,
+        action,
+        scope: m.scope || 'organization',
+        workspaceScope: inferWorkspaceScope(key),
+        description: `${action.toUpperCase()} access on ${m.page}`,
+      };
+    })
   ),
   // Sensitive sub-resource / field-level permissions
   {
@@ -55,6 +107,7 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
     page: 'Vendors',
     action: 'read',
     scope: 'organization',
+    workspaceScope: 'company',
     description: 'View unmasked vendor bank account details',
   },
   {
@@ -63,6 +116,7 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
     page: 'Employees',
     action: 'read',
     scope: 'organization',
+    workspaceScope: 'company',
     description: 'View unmasked employee bank & salary structure details',
   },
   // Granular Audit & Security History permissions (Super Admin only by default)
@@ -72,6 +126,7 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
     page: 'Login History',
     action: 'read',
     scope: 'organization',
+    workspaceScope: 'company',
     description: 'View login history, OAuth events, and session activity logs',
   },
   {
@@ -80,6 +135,7 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
     page: 'User Activity History',
     action: 'read',
     scope: 'organization',
+    workspaceScope: 'company',
     description: 'View user activity and sensitive financial record view logs',
   },
   {
@@ -88,6 +144,7 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
     page: 'Role Assignment History',
     action: 'read',
     scope: 'organization',
+    workspaceScope: 'company',
     description: 'View role assignment, creation, and revocation history',
   },
   {
@@ -96,6 +153,7 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
     page: 'Permission Change History',
     action: 'read',
     scope: 'organization',
+    workspaceScope: 'company',
     description: 'View permission matrix grants, revocations, and comparisons',
   },
   {
@@ -104,6 +162,7 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
     page: 'Security Audit Logs',
     action: 'read',
     scope: 'organization',
+    workspaceScope: 'company',
     description: 'View security and immutable compliance audit trails',
   },
   {
@@ -112,6 +171,7 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
     page: 'Audit Export',
     action: 'export',
     scope: 'organization',
+    workspaceScope: 'company',
     description: 'Export audit, login, and role history logs',
   },
   // Granular Password & Session Management permissions (Super Admin only by default)
@@ -121,6 +181,7 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
     page: 'Password Management',
     action: 'manage',
     scope: 'organization',
+    workspaceScope: 'company',
     description: 'Initiate password resets or generate expiring temporary passwords for users',
   },
   {
@@ -129,6 +190,7 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
     page: 'Password Management',
     action: 'manage',
     scope: 'organization',
+    workspaceScope: 'company',
     description: 'Require users to change their password on next login',
   },
   {
@@ -137,6 +199,7 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
     page: 'Session Management',
     action: 'manage',
     scope: 'organization',
+    workspaceScope: 'company',
     description: 'Revoke active sessions for organization users',
   },
   {
@@ -145,6 +208,7 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
     page: 'Password History',
     action: 'read',
     scope: 'organization',
+    workspaceScope: 'company',
     description: 'View user password reset history and change timestamps',
   },
 ];
@@ -177,6 +241,7 @@ export const ALL_PERMISSION_KEYS = PERMISSION_CATALOG.map((p) => p.key);
 export interface DefaultRoleDef {
   name: string;
   slug: string;
+  workspaceScope: RoleWorkspaceScope;
   description: string;
   permissions: string[];
 }
@@ -185,12 +250,28 @@ export const DEFAULT_ROLES: DefaultRoleDef[] = [
   {
     name: 'Super Admin',
     slug: 'super_admin',
-    description: 'Complete platform-wide access across all organizations, users, roles, and settings.',
+    workspaceScope: 'platform',
+    description: 'Platform Super Admin with full multi-tenant platform, billing, organization, and administration authority.',
     permissions: ALL_PERMISSION_KEYS,
+  },
+  {
+    name: 'Company Super Admin',
+    slug: 'company_super_admin',
+    workspaceScope: 'company',
+    description: 'Full company-level administration, ERP operations, RBAC, and company audit access within assigned company only.',
+    permissions: ALL_PERMISSION_KEYS.filter((k) => !PLATFORM_ONLY_SET.has(k)),
+  },
+  {
+    name: 'Individual Owner',
+    slug: 'individual_owner',
+    workspaceScope: 'personal',
+    description: 'Personal workspace owner with access strictly to personal income, expenses, budgets, and reports.',
+    permissions: PERSONAL_SAFE_PERMISSION_KEYS,
   },
   {
     name: 'Admin',
     slug: 'admin',
+    workspaceScope: 'company',
     description: 'Organization administrator with control over assigned organization (audit history requires Super Admin delegation).',
     permissions: ALL_PERMISSION_KEYS.filter(
       (k) =>
@@ -206,6 +287,7 @@ export const DEFAULT_ROLES: DefaultRoleDef[] = [
   {
     name: 'Finance Manager',
     slug: 'finance_manager',
+    workspaceScope: 'company',
     description: 'Manages financial operations, approvals, vendor payments, budgets, and reports.',
     permissions: [
       'dashboard:read', 'dashboard:export',
@@ -228,6 +310,7 @@ export const DEFAULT_ROLES: DefaultRoleDef[] = [
   {
     name: 'Accountant',
     slug: 'accountant',
+    workspaceScope: 'company',
     description: 'Records financial transactions, GST/TDS tax filings, invoices, and reconciliations.',
     permissions: [
       'dashboard:read',
@@ -246,6 +329,7 @@ export const DEFAULT_ROLES: DefaultRoleDef[] = [
   {
     name: 'HR / Payroll Manager',
     slug: 'hr_payroll_manager',
+    workspaceScope: 'company',
     description: 'Manages employees, salary structures, payroll runs, and payroll reports.',
     permissions: [
       'dashboard:read',
@@ -260,6 +344,7 @@ export const DEFAULT_ROLES: DefaultRoleDef[] = [
   {
     name: 'Employee',
     slug: 'employee',
+    workspaceScope: 'company',
     description: 'Submits personal expense reimbursement requests and views own records.',
     permissions: [
       'dashboard:read',
@@ -271,6 +356,7 @@ export const DEFAULT_ROLES: DefaultRoleDef[] = [
   {
     name: 'Viewer / Auditor',
     slug: 'viewer_auditor',
+    workspaceScope: 'company',
     description: 'Read-only access to permitted financial records and reports (audit logs require explicit delegation).',
     permissions: [
       'dashboard:read',

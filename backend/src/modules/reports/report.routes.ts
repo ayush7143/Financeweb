@@ -10,15 +10,37 @@ import {
   Budget,
   Organization,
 } from '../../models';
-import { authenticate, asyncHandler, requirePermission, requireOrganization } from '../../middleware/auth';
+import {
+  authenticate,
+  asyncHandler,
+  requirePermission,
+  requireOrganization,
+  requireWorkspaceType,
+} from '../../middleware/auth';
 import { sendSuccess } from '../../utils/apiResponse';
-import { BadRequestError } from '../../utils/errors';
+import { BadRequestError, ForbiddenError } from '../../utils/errors';
 import { addMoney, subMoney, toDecimal } from '../../utils/money';
 import { generateReportPdfBuffer } from '../../services/pdf.service';
 import { recordAuditLog } from '../audit/audit.service';
 
 const router = Router();
-router.use(authenticate, requireOrganization);
+router.use(authenticate, requireOrganization, requireWorkspaceType(['company', 'personal']));
+
+const COMPANY_ONLY_REPORT_TYPES = new Set([
+  'vendor-expense',
+  'employee-expense',
+  'salary-payroll',
+  'gst-summary',
+  'tax-report',
+  'payment-report',
+  'outstanding-payment',
+]);
+
+function assertReportAllowedForWorkspace(req: Request, reportType: string): void {
+  if (req.auth!.workspaceType === 'personal' && COMPANY_ONLY_REPORT_TYPES.has(reportType)) {
+    throw new ForbiddenError('This financial report is available only in a company workspace');
+  }
+}
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -387,7 +409,9 @@ router.get(
   '/:reportType',
   requirePermission('reports:read'),
   asyncHandler(async (req: Request, res: Response) => {
-    const report = await buildReportData(req.auth!.organizationId!, String(req.params.reportType), req);
+    const reportType = String(req.params.reportType);
+    assertReportAllowedForWorkspace(req, reportType);
+    const report = await buildReportData(req.auth!.organizationId!, reportType, req);
     sendSuccess(res, report);
   })
 );
@@ -398,6 +422,7 @@ router.get(
   asyncHandler(async (req: Request, res: Response) => {
     const orgId = req.auth!.organizationId!;
     const reportType = String(req.params.reportType);
+    assertReportAllowedForWorkspace(req, reportType);
     const format = String(req.query.format || 'csv').toLowerCase();
     const report = await buildReportData(orgId, reportType, req);
     const org = await Organization.findById(orgId);

@@ -1,7 +1,12 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { SystemSetting } from '../../models';
-import { authenticate, asyncHandler, requirePermission } from '../../middleware/auth';
+import {
+  authenticate,
+  asyncHandler,
+  requirePermission,
+  requireWorkspaceType,
+} from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { sendSuccess } from '../../utils/apiResponse';
 import { ForbiddenError } from '../../utils/errors';
@@ -20,9 +25,15 @@ router.get(
 
 router.get(
   '/',
+  requireWorkspaceType(['company', 'personal'], { allowPlatformAdminWithoutWorkspace: true }),
   requirePermission('settings:read', { allowWithoutOrg: true }),
   asyncHandler(async (req: Request, res: Response) => {
     const orgId = req.auth!.organizationId;
+    if (req.auth!.workspaceType === 'personal') {
+      const settings = await SystemSetting.find({ organizationId: orgId });
+      sendSuccess(res, settings);
+      return;
+    }
     const settings = await SystemSetting.find({
       $or: [{ organizationId: null }, ...(orgId ? [{ organizationId: orgId }] : [])],
     });
@@ -32,6 +43,7 @@ router.get(
 
 router.put(
   '/',
+  requireWorkspaceType(['company', 'personal'], { allowPlatformAdminWithoutWorkspace: true }),
   requirePermission('settings:update', { allowWithoutOrg: true }),
   validate({
     body: z.object({
