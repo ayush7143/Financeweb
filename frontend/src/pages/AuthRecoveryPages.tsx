@@ -140,7 +140,11 @@ export const AuthSuccessPage: React.FC = () => {
     const refresh = params.get('refresh') || undefined;
     if (token) {
       window.history.replaceState(null, '', window.location.pathname);
-      loginWithAccessToken(token, refresh).then(() => navigate('/', { replace: true }));
+      loginWithAccessToken(token, refresh).then((sessionData) =>
+        navigate(sessionData?.needsWorkspaceOnboarding ? '/onboarding/workspace' : '/', {
+          replace: true,
+        })
+      );
     } else {
       navigate('/login?error=oauth_failed', { replace: true });
     }

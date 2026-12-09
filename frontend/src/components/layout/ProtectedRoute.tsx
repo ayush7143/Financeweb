@@ -10,9 +10,17 @@ import { WorkspaceType } from '../../types';
 export const ProtectedRoute: React.FC<{
   permission?: string | string[];
   workspace?: WorkspaceType;
-}> = ({ permission, workspace }) => {
-  const { user, activeWorkspaceType, activeOrganization, isAuthenticated, isLoading, hasPermission } =
-    useAuth();
+  allowOnboarding?: boolean;
+}> = ({ permission, workspace, allowOnboarding = false }) => {
+  const {
+    user,
+    activeWorkspaceType,
+    activeOrganization,
+    needsWorkspaceOnboarding,
+    isAuthenticated,
+    isLoading,
+    hasPermission,
+  } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -25,6 +33,14 @@ export const ProtectedRoute: React.FC<{
 
   if (user?.mustChangePassword) {
     return <ForcedPasswordChangeScreen />;
+  }
+
+  if (needsWorkspaceOnboarding && !allowOnboarding) {
+    return <Navigate to="/onboarding/workspace" replace />;
+  }
+
+  if (allowOnboarding && !needsWorkspaceOnboarding) {
+    return <Navigate to="/" replace />;
   }
 
   const currentWorkspace: WorkspaceType =
@@ -42,8 +58,10 @@ export const ProtectedRoute: React.FC<{
 };
 
 export const GuestRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, needsWorkspaceOnboarding } = useAuth();
   if (isLoading) return <AppBootLoader />;
-  if (isAuthenticated) return <Navigate to="/" replace />;
+  if (isAuthenticated) {
+    return <Navigate to={needsWorkspaceOnboarding ? '/onboarding/workspace' : '/'} replace />;
+  }
   return <>{children}</>;
 };

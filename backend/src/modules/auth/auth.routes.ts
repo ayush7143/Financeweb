@@ -9,7 +9,6 @@ import { logger } from '../../config/logger';
 import {
   User,
   Organization,
-  Role,
   UserMembership,
   UserSession,
   LoginHistory,
@@ -21,7 +20,10 @@ import { BadRequestError, ConflictError, UnauthorizedError, NotFoundError } from
 import { resolveUserAccess } from '../rbac/rbac.service';
 import { recordAuditLog } from '../audit/audit.service';
 import { sendResetEmail } from '../../services/email.service';
-import { ensureDefaultWorkflows } from '../approvals/approval.service';
+import {
+  provisionCompanyWorkspace,
+  provisionPersonalWorkspace,
+} from './workspaceProvisioning';
 
 const router = Router();
 
@@ -161,6 +163,9 @@ async function buildUserPayload(userId: string, preferredOrgId?: string | null) 
       | 'personal'
       | undefined) || (user.isSuperAdmin ? 'company' : null);
 
+  const needsWorkspaceOnboarding =
+    !user.isSuperAdmin && (!user.onboardingCompleted || organizations.length === 0);
+
   const access = await resolveUserAccess(user._id, activeOrgId);
 
   return {
@@ -183,99 +188,121 @@ async function buildUserPayload(userId: string, preferredOrgId?: string | null) 
     },
     activeOrganizationId: activeOrgId,
     activeWorkspaceType,
+    needsWorkspaceOnboarding,
     organizations,
     access,
   };
 }
 
-const registerSchema = z.object({
-  name: z
-    .string({ required_error: 'Full name is required' })
-    .trim()
-    .min(2, 'Full name must be at least 2 characters')
-    .max(100, 'Full name must be at most 100 characters'),
-  email: z
-    .string({ required_error: 'Email is required' })
-    .trim()
-    .toLowerCase()
-    .email('Please enter a valid email address'),
-  password: z
-    .string({ required_error: 'Password is required' })
-    .min(8, 'Password must be at least 8 characters')
-    .regex(/[A-Z]/, 'Password must include an uppercase letter')
-    .regex(/[a-z]/, 'Password must include a lowercase letter')
-    .regex(/[0-9]/, 'Password must include a number'),
+const optionalTrimmedString = (max: number) =>
+  z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z.string().trim().max(max).optional()
+  );
+
+const companyOnboardingFieldsSchema = z.object({
   organizationName: z.preprocess(
     (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
     z
       .string()
       .trim()
-      .min(2, 'Organization name must be at least 2 characters')
+      .min(2, 'Company or organization name must be at least 2 characters')
       .max(120, 'Organization name must be at most 120 characters')
       .optional()
   ),
+  businessEmail: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z.string().trim().toLowerCase().email('Please enter a valid business email').optional()
+  ),
+  contactPerson: optionalTrimmedString(100),
+  phone: optionalTrimmedString(30),
+  country: optionalTrimmedString(80),
+  businessType: optionalTrimmedString(80),
+  gstin: optionalTrimmedString(20),
+  addressLine1: optionalTrimmedString(200),
+  city: optionalTrimmedString(80),
+  state: optionalTrimmedString(80),
+  postalCode: optionalTrimmedString(20),
 });
 
-// Public registration: NEVER accepts role or isSuperAdmin from client!
+const registerSchema = companyOnboardingFieldsSchema
+  .extend({
+    accountType: z.enum(['individual', 'business']).optional(),
+    name: z
+      .string({ required_error: 'Full name is required' })
+      .trim()
+      .min(2, 'Full name must be at least 2 characters')
+      .max(100, 'Full name must be at most 100 characters'),
+    email: z
+      .string({ required_error: 'Email is required' })
+      .trim()
+      .toLowerCase()
+      .email('Please enter a valid email address'),
+    password: z
+      .string({ required_error: 'Password is required' })
+      .min(8, 'Password must be at least 8 characters')
+      .regex(/[A-Z]/, 'Password must include an uppercase letter')
+      .regex(/[a-z]/, 'Password must include a lowercase letter')
+      .regex(/[0-9]/, 'Password must include a number'),
+  })
+  .superRefine((data, ctx) => {
+    if (data.accountType === 'business' && !data.organizationName) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['organizationName'],
+        message: 'Company or organization name is required for business registration',
+      });
+    }
+  });
+
+// Public dual registration (Individual or Business/Company): NEVER accepts role or isSuperAdmin from client!
 router.post(
   '/register',
   validate({ body: registerSchema }),
   asyncHandler(async (req: Request, res: Response) => {
-    const { name, email, password, organizationName } = req.body;
+    const body = req.body;
+    const resolvedAccountType: 'individual' | 'business' =
+      body.accountType || (body.organizationName ? 'business' : 'individual');
 
-    const existing = await User.findOne({ email });
+    const existing = await User.findOne({ email: body.email });
     if (existing) {
       logger.warn('Registration blocked due to duplicate email', {
         path: req.originalUrl,
-        emailDomain: email.split('@')[1] || 'unknown',
+        emailDomain: body.email.split('@')[1] || 'unknown',
       });
       throw new ConflictError('An account with this email already exists');
     }
 
     const user = await User.create({
-      name,
-      email,
-      password,
+      name: body.name,
+      email: body.email,
+      password: body.password,
+      phoneNumber: body.phone,
       authProvider: 'local',
       isSuperAdmin: false,
+      primaryAccountType: resolvedAccountType,
+      onboardingCompleted: true,
       status: 'active',
     });
 
-    let activeOrgId: string | null = null;
-    if (organizationName) {
-      const baseSlug = organizationName
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '') || 'org';
-      const slug = `${baseSlug}-${crypto.randomBytes(2).toString('hex')}`;
-      const org = await Organization.create({
-        name: organizationName,
-        slug,
-        status: 'active',
-        subscription: {
-          plan: 'enterprise',
-          status: 'trial',
-          maxUsers: 50,
-          licenseKey: `LIC-${crypto.randomBytes(6).toString('hex').toUpperCase()}`,
-          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-        },
-        createdBy: user._id,
-      });
+    const provisionedOrg =
+      resolvedAccountType === 'business'
+        ? await provisionCompanyWorkspace(user, {
+            organizationName: body.organizationName,
+            businessEmail: body.businessEmail,
+            contactPerson: body.contactPerson,
+            phone: body.phone,
+            country: body.country,
+            businessType: body.businessType,
+            gstin: body.gstin,
+            addressLine1: body.addressLine1,
+            city: body.city,
+            state: body.state,
+            postalCode: body.postalCode,
+          })
+        : await provisionPersonalWorkspace(user);
 
-      const adminRole = await Role.findOne({ slug: 'admin', organizationId: null });
-      if (adminRole) {
-        await UserMembership.create({
-          userId: user._id,
-          organizationId: org._id,
-          roleIds: [adminRole._id],
-          isDefault: true,
-          status: 'active',
-          assignedBy: user._id,
-        });
-      }
-      await ensureDefaultWorkflows(org._id, user._id);
-      activeOrgId = org._id.toString();
-    }
+    const activeOrgId = provisionedOrg._id.toString();
 
     const tokens = await createSessionTokens(user, req);
     setRefreshCookie(res, tokens.refreshToken);
@@ -303,9 +330,15 @@ router.post(
       organizationId: activeOrgId,
       userId: user._id,
       userEmail: user.email,
+      userRole: profile.access.roleSlugs.join(','),
       action: 'user_registered',
       module: 'auth',
       recordId: user._id.toString(),
+      newValues: {
+        accountType: resolvedAccountType,
+        workspaceType: provisionedOrg.workspaceType,
+        roleSlugs: profile.access.roleSlugs,
+      },
       req,
     });
 
@@ -318,6 +351,89 @@ router.post(
       },
       201
     );
+  })
+);
+
+const workspaceOnboardingSchema = companyOnboardingFieldsSchema
+  .extend({
+    accountType: z.enum(['individual', 'business']),
+  })
+  .superRefine((data, ctx) => {
+    if (data.accountType === 'business' && !data.organizationName) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['organizationName'],
+        message: 'Company or organization name is required',
+      });
+    }
+  });
+
+// Workspace onboarding for authenticated OAuth or workspace-less users
+router.post(
+  '/onboarding/workspace',
+  authenticate,
+  validate({ body: workspaceOnboardingSchema }),
+  asyncHandler(async (req: Request, res: Response) => {
+    if (req.auth!.isSuperAdmin) {
+      throw new BadRequestError('Platform Super Admin accounts do not use customer onboarding');
+    }
+
+    const user = await User.findById(req.auth!.userId);
+    if (!user || user.status !== 'active') {
+      throw new UnauthorizedError('Active account required');
+    }
+
+    const existingMembershipCount = await UserMembership.countDocuments({
+      userId: user._id,
+      status: 'active',
+    });
+    if (user.onboardingCompleted && existingMembershipCount > 0) {
+      throw new ConflictError('Workspace onboarding is already completed for this account');
+    }
+
+    const body = req.body;
+    const provisionedOrg =
+      body.accountType === 'business'
+        ? await provisionCompanyWorkspace(user, {
+            organizationName: body.organizationName,
+            businessEmail: body.businessEmail,
+            contactPerson: body.contactPerson,
+            phone: body.phone,
+            country: body.country,
+            businessType: body.businessType,
+            gstin: body.gstin,
+            addressLine1: body.addressLine1,
+            city: body.city,
+            state: body.state,
+            postalCode: body.postalCode,
+          })
+        : await provisionPersonalWorkspace(user, { throwIfExists: true });
+
+    user.primaryAccountType = body.accountType;
+    user.onboardingCompleted = true;
+    await user.save();
+
+    const activeOrgId = provisionedOrg._id.toString();
+    const profile = await buildUserPayload(user._id.toString(), activeOrgId);
+
+    await recordAuditLog({
+      organizationId: activeOrgId,
+      userId: user._id,
+      userEmail: user.email,
+      userRole: profile.access.roleSlugs.join(','),
+      action: 'workspace_onboarded',
+      module: 'auth',
+      recordId: provisionedOrg._id.toString(),
+      recordRef: provisionedOrg.name,
+      newValues: {
+        accountType: body.accountType,
+        workspaceType: provisionedOrg.workspaceType,
+        roleSlugs: profile.access.roleSlugs,
+      },
+      req,
+    });
+
+    sendSuccess(res, profile, 201);
   })
 );
 
@@ -992,6 +1108,8 @@ router.post(
         googleId: tokenPayload.sub,
         authProvider: 'google',
         isSuperAdmin: false,
+        primaryAccountType: 'individual',
+        onboardingCompleted: false,
         status: 'active',
         avatarUrl: tokenPayload.picture,
         lastLoginAt: new Date(),

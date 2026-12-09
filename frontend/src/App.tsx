@@ -11,6 +11,9 @@ import { AppErrorBoundary, NotFoundPage } from './components/ui/ErrorPages';
 
 const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
 const RegisterPage = lazy(() => import('./pages/RegisterPage').then((m) => ({ default: m.RegisterPage })));
+const WorkspaceOnboardingPage = lazy(() =>
+  import('./pages/WorkspaceOnboardingPage').then((m) => ({ default: m.WorkspaceOnboardingPage }))
+);
 const ForgotPasswordPage = lazy(() =>
   import('./pages/AuthRecoveryPages').then((m) => ({ default: m.ForgotPasswordPage }))
 );
@@ -114,6 +117,10 @@ export const App: React.FC = () => {
                   }
                 />
                 <Route path="/auth-success" element={<AuthSuccessPage />} />
+
+                <Route element={<ProtectedRoute allowOnboarding />}>
+                  <Route path="/onboarding/workspace" element={<WorkspaceOnboardingPage />} />
+                </Route>
 
                 <Route element={<ProtectedRoute />}>
                   <Route element={<AppShell />}>

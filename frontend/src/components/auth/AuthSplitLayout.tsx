@@ -15,7 +15,12 @@ const PARTICLES = [
 export const AuthSplitLayout: React.FC<{
   children: React.ReactNode;
   subtitle?: string;
-}> = ({ children, subtitle = 'Enterprise Multi-Tenant Finance, Payroll & Governance' }) => {
+  cardClassName?: string;
+}> = ({
+  children,
+  subtitle = 'Enterprise Multi-Tenant Finance, Payroll & Governance',
+  cardClassName = 'max-w-md',
+}) => {
   const reduced = useReducedMotion();
 
   return (
@@ -178,7 +183,7 @@ export const AuthSplitLayout: React.FC<{
       </div>
 
       {/* Right Form Panel */}
-      <div className="lg:col-span-6 xl:col-span-5 flex flex-col items-center justify-center p-6 sm:p-10 bg-slate-950 relative">
+      <div className="lg:col-span-6 xl:col-span-5 flex flex-col items-center justify-center p-6 sm:p-10 bg-slate-950 relative overflow-y-auto">
         <div className="lg:hidden flex items-center gap-2.5 mb-6">
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-700 text-white flex items-center justify-center font-bold text-sm shadow-md shadow-emerald-600/20">
             FC
@@ -186,7 +191,9 @@ export const AuthSplitLayout: React.FC<{
           <span className="font-bold text-base text-white">FinCore Enterprise</span>
         </div>
 
-        <AnimatedPage className="w-full max-w-md bg-slate-900/95 border border-slate-800 rounded-2xl p-7 sm:p-8 shadow-2xl">
+        <AnimatedPage
+          className={`w-full ${cardClassName} bg-slate-900/95 border border-slate-800 rounded-2xl p-7 sm:p-8 shadow-2xl`}
+        >
           {children}
         </AnimatedPage>
       </div>

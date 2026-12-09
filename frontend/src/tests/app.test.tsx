@@ -21,6 +21,7 @@ import { Modal } from '../components/ui/Modal';
 import { AnimatedTabs, HoverSlideLink } from '../components/motion/MotionPrimitives';
 import { LoginPage } from '../pages/LoginPage';
 import { RegisterPage } from '../pages/RegisterPage';
+import { WorkspaceOnboardingPage } from '../pages/WorkspaceOnboardingPage';
 import { ProtectedRoute } from '../components/layout/ProtectedRoute';
 import { extractErrorMessage } from '../api/client';
 import { AxiosError } from 'axios';
@@ -50,6 +51,7 @@ const mockSwitchOrganization = vi.fn();
 const mockLogout = vi.fn();
 const mockLogin = vi.fn();
 const mockRegister = vi.fn().mockResolvedValue(undefined);
+const mockCompleteWorkspaceOnboarding = vi.fn().mockResolvedValue(undefined);
 let mockActiveWorkspaceType: 'company' | 'personal' = 'company';
 const mockHasPermission = (p: string | string[]) => {
   const list = Array.isArray(p) ? p : [p];
@@ -127,6 +129,7 @@ vi.mock('../context/AuthContext', () => ({
     logout: mockLogout,
     login: mockLogin,
     register: mockRegister,
+    completeWorkspaceOnboarding: mockCompleteWorkspaceOnboarding,
     hasPermission: mockHasPermission,
   }),
 }));
@@ -725,7 +728,7 @@ describe('Enterprise UI Components', () => {
     expect(msg).toContain('email: Please enter a valid email address');
   });
 
-  it('RegisterPage validates fields client-side, submits trimmed payload, and renders backend rejection errors', async () => {
+  it('RegisterPage supports Individual (no company fields) and Business registration with client validation and error rendering', async () => {
     mockRegister.mockClear();
 
     render(
@@ -736,41 +739,89 @@ describe('Enterprise UI Components', () => {
       </MemoryRouter>
     );
 
-    const submit = screen.getByRole('button', { name: /Create Account/i });
+    // Defaults to Individual mode without requiring company fields
+    expect(screen.queryByLabelText(/Company \/ Organization Name/i)).toBeNull();
 
     // Weak password missing lowercase blocked with specific message
-    fireEvent.change(screen.getByLabelText(/Full Name/i), { target: { value: '  Aarav Mehta  ' } });
-    fireEvent.change(screen.getByLabelText(/Work Email/i), { target: { value: 'Aarav@Acme.dev' } });
-    fireEvent.change(screen.getByLabelText(/Organization Name/i), { target: { value: '  Acme Ltd  ' } });
+    fireEvent.change(screen.getByLabelText(/Full Name/i), { target: { value: '  Meera Joshi  ' } });
+    fireEvent.change(screen.getByLabelText(/Email Address/i), { target: { value: 'Meera@Personal.dev' } });
     fireEvent.change(screen.getByLabelText(/^Password/i, { selector: 'input' }), { target: { value: 'PASSWORD123' } });
     fireEvent.change(screen.getByLabelText(/Confirm Password/i, { selector: 'input' }), { target: { value: 'PASSWORD123' } });
-    fireEvent.click(submit);
+    fireEvent.click(screen.getByRole('button', { name: /Create Personal Account/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/lowercase letter/i);
     expect(mockRegister).not.toHaveBeenCalled();
 
-    // Valid password submits normalized payload
+    // Valid Individual submission omits company details cleanly
     fireEvent.change(screen.getByLabelText(/^Password/i, { selector: 'input' }), { target: { value: 'Password123' } });
     fireEvent.change(screen.getByLabelText(/Confirm Password/i, { selector: 'input' }), { target: { value: 'Password123' } });
     await act(async () => {
-      fireEvent.click(submit);
+      fireEvent.click(screen.getByRole('button', { name: /Create Personal Account/i }));
     });
 
     await waitFor(() => {
       expect(mockRegister).toHaveBeenCalledWith({
-        name: 'Aarav Mehta',
-        email: 'aarav@acme.dev',
+        accountType: 'individual',
+        name: 'Meera Joshi',
+        email: 'meera@personal.dev',
         password: 'Password123',
-        organizationName: 'Acme Ltd',
       });
+    });
+
+    // Switch to Business / Company mode
+    fireEvent.click(screen.getByRole('radio', { name: /Business \/ Company/i }));
+    expect(screen.getByLabelText(/Company \/ Organization Name/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Company \/ Organization Name/i), { target: { value: '  Acme Ltd  ' } });
+    fireEvent.change(screen.getByLabelText(/Business Email/i), { target: { value: 'ap@acme.dev' } });
+    fireEvent.change(screen.getByLabelText(/GSTIN/i), { target: { value: '27aabcu9603r1zm' } });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Create Company Workspace/i }));
+    });
+
+    await waitFor(() => {
+      expect(mockRegister).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          accountType: 'business',
+          name: 'Meera Joshi',
+          email: 'meera@personal.dev',
+          organizationName: 'Acme Ltd',
+          businessEmail: 'ap@acme.dev',
+          gstin: '27AABCU9603R1ZM',
+          country: 'India',
+        })
+      );
     });
 
     // Backend duplicate email rejection surfaced cleanly
     mockRegister.mockRejectedValueOnce(new Error('An account with this email already exists'));
     await act(async () => {
-      fireEvent.click(submit);
+      fireEvent.click(screen.getByRole('button', { name: /Create Company Workspace/i }));
     });
     expect(await screen.findByRole('alert')).toHaveTextContent('An account with this email already exists');
+  });
+
+  it('WorkspaceOnboardingPage allows authenticated OAuth users to select Individual or Business workspace', async () => {
+    mockCompleteWorkspaceOnboarding.mockClear();
+
+    render(
+      <MemoryRouter>
+        <MotionConfig reducedMotion="always">
+          <WorkspaceOnboardingPage />
+        </MotionConfig>
+      </MemoryRouter>
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Launch Personal Workspace/i }));
+    });
+
+    await waitFor(() => {
+      expect(mockCompleteWorkspaceOnboarding).toHaveBeenCalledWith({
+        accountType: 'individual',
+      });
+    });
   });
 
   it('hides company-only QuickActions and blocks company ProtectedRoute when in personal workspace mode', () => {

@@ -54,6 +54,8 @@ export function configurePassport(): void {
               googleId: profile.id,
               authProvider: 'google',
               isSuperAdmin: false,
+              primaryAccountType: 'individual',
+              onboardingCompleted: false,
               status: 'active',
               avatarUrl: profile.photos?.[0]?.value,
               lastLoginAt: new Date(),

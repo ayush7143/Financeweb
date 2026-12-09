@@ -1,12 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Building2, Check, Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
+import { Check, Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { API_BASE_URL } from '../api/client';
 import { authService } from '../api/services';
+import { AccountType, CompanyOnboardingFields } from '../types';
 import { AuthSplitLayout } from '../components/auth/AuthSplitLayout';
+import { AccountTypeSelector } from '../components/auth/AccountTypeSelector';
+import {
+  buildCompanyOnboardingPayload,
+  CompanyOnboardingFieldsGroup,
+  EMPTY_COMPANY_FIELDS,
+  validateCompanyOnboardingFields,
+} from '../components/auth/CompanyOnboardingFields';
 import { SubmitButton } from '../components/ui/FormControls';
 import { HoverSlideLink } from '../components/motion/MotionPrimitives';
 
@@ -22,13 +30,14 @@ export const RegisterPage: React.FC = () => {
   const { showToast } = useToast();
   const navigate = useNavigate();
 
+  const [accountType, setAccountType] = useState<AccountType>('individual');
   const [form, setForm] = useState({
     name: '',
     email: '',
-    organizationName: '',
     password: '',
     confirmPassword: '',
   });
+  const [company, setCompany] = useState<CompanyOnboardingFields>(EMPTY_COMPANY_FIELDS);
   const [showPassword, setShowPassword] = useState(false);
   const [googleEnabled, setGoogleEnabled] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -52,7 +61,6 @@ export const RegisterPage: React.FC = () => {
 
     const trimmedName = form.name.trim();
     const trimmedEmail = form.email.trim().toLowerCase();
-    const trimmedOrg = form.organizationName.trim();
 
     if (trimmedName.length < 2) {
       setError('Full name must be at least 2 characters');
@@ -62,9 +70,12 @@ export const RegisterPage: React.FC = () => {
       setError('Please enter a valid email address');
       return;
     }
-    if (trimmedOrg.length < 2) {
-      setError('Organization name must be at least 2 characters');
-      return;
+    if (accountType === 'business') {
+      const companyErr = validateCompanyOnboardingFields(company);
+      if (companyErr) {
+        setError(companyErr);
+        return;
+      }
     }
     if (form.password.length < 8) {
       setError('Password must be at least 8 characters');
@@ -90,12 +101,18 @@ export const RegisterPage: React.FC = () => {
     setLoading(true);
     try {
       await register({
+        accountType,
         name: trimmedName,
         email: trimmedEmail,
         password: form.password,
-        organizationName: trimmedOrg,
+        ...(accountType === 'business' ? buildCompanyOnboardingPayload(company) : {}),
       });
-      showToast('Workspace created successfully', 'success');
+      showToast(
+        accountType === 'individual'
+          ? 'Personal finance workspace created successfully'
+          : 'Company Finance ERP workspace created successfully',
+        'success'
+      );
       navigate('/', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed');
@@ -105,11 +122,19 @@ export const RegisterPage: React.FC = () => {
   };
 
   return (
-    <AuthSplitLayout>
-      <h1 className="text-xl font-bold text-white mb-1">Create Organization Workspace</h1>
-      <p className="text-xs text-slate-400 mb-6">
-        Public registration provisions an organization workspace (8+ chars with uppercase, lowercase &amp; number).
+    <AuthSplitLayout cardClassName={accountType === 'business' ? 'max-w-lg' : 'max-w-md'}>
+      <h1 className="text-xl font-bold text-white mb-1">Get Started with FinCore</h1>
+      <p className="text-xs text-slate-400 mb-4">
+        Choose how you want to use FinCore, then create your account.
       </p>
+
+      <AccountTypeSelector
+        value={accountType}
+        onChange={(next) => {
+          setAccountType(next);
+          setError('');
+        }}
+      />
 
       {error && (
         <motion.div
@@ -143,7 +168,8 @@ export const RegisterPage: React.FC = () => {
 
         <div>
           <label htmlFor="reg-email" className="block text-xs font-medium text-slate-300 mb-1">
-            Work Email <span className="text-rose-400">*</span>
+            {accountType === 'business' ? 'Admin Email' : 'Email Address'}{' '}
+            <span className="text-rose-400">*</span>
           </label>
           <div className="relative">
             <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -153,29 +179,19 @@ export const RegisterPage: React.FC = () => {
               required
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
-              placeholder="finance@company.com"
+              placeholder={accountType === 'business' ? 'finance@company.com' : 'you@example.com'}
               className="w-full h-10 pl-10 pr-3 rounded-xl bg-slate-800/90 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
             />
           </div>
         </div>
 
-        <div>
-          <label htmlFor="reg-org" className="block text-xs font-medium text-slate-300 mb-1">
-            Organization Name <span className="text-rose-400">*</span>
-          </label>
-          <div className="relative">
-            <Building2 className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              id="reg-org"
-              type="text"
-              required
-              value={form.organizationName}
-              onChange={(e) => setForm({ ...form, organizationName: e.target.value })}
-              placeholder="Acme Pvt Ltd"
-              className="w-full h-10 pl-10 pr-3 rounded-xl bg-slate-800/90 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-            />
-          </div>
-        </div>
+        {accountType === 'business' && (
+          <CompanyOnboardingFieldsGroup
+            values={company}
+            onChange={(patch) => setCompany((prev) => ({ ...prev, ...patch }))}
+            idPrefix="reg"
+          />
+        )}
 
         <div>
           <label htmlFor="reg-password" className="block text-xs font-medium text-slate-300 mb-1">
@@ -221,7 +237,10 @@ export const RegisterPage: React.FC = () => {
         </div>
 
         <div>
-          <label htmlFor="reg-confirm-password" className="block text-xs font-medium text-slate-300 mb-1">
+          <label
+            htmlFor="reg-confirm-password"
+            className="block text-xs font-medium text-slate-300 mb-1"
+          >
             Confirm Password <span className="text-rose-400">*</span>
           </label>
           <input
@@ -236,8 +255,14 @@ export const RegisterPage: React.FC = () => {
 
         <SubmitButton
           loading={loading}
-          label="Create Account"
-          loadingLabel="Creating workspace..."
+          label={
+            accountType === 'individual' ? 'Create Personal Account' : 'Create Company Workspace'
+          }
+          loadingLabel={
+            accountType === 'individual'
+              ? 'Creating personal workspace...'
+              : 'Provisioning company ERP...'
+          }
           className="w-full"
         />
       </form>

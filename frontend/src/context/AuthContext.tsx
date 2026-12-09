@@ -10,7 +10,9 @@ import {
   AuthSessionData,
   EffectiveAccess,
   OrganizationSummary,
+  RegisterPayload,
   UserSummary,
+  WorkspaceOnboardingPayload,
   WorkspaceType,
 } from '../types';
 
@@ -20,20 +22,17 @@ interface AuthContextValue {
   activeOrganizationId: string | null;
   activeOrganization: OrganizationSummary | null;
   activeWorkspaceType: WorkspaceType | null;
+  needsWorkspaceOnboarding?: boolean;
   access: EffectiveAccess | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (email: string, password: string, rememberMe?: boolean) => Promise<void>;
-  register: (payload: {
-    name: string;
-    email: string;
-    password: string;
-    organizationName?: string;
-  }) => Promise<void>;
-  loginWithAccessToken: (token: string, refreshToken?: string) => Promise<void>;
+  register: (payload: RegisterPayload) => Promise<void>;
+  completeWorkspaceOnboarding?: (payload: WorkspaceOnboardingPayload) => Promise<void>;
+  loginWithAccessToken: (token: string, refreshToken?: string) => Promise<AuthSessionData | null>;
   logout: () => Promise<void>;
   switchOrganization: (orgId: string) => Promise<void>;
-  refreshProfile: () => Promise<void>;
+  refreshProfile: () => Promise<AuthSessionData | null>;
   hasPermission: (perm: string | string[]) => boolean;
 }
 
@@ -59,7 +58,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSession(data);
   }, []);
 
-  const refreshProfile = useCallback(async () => {
+  const refreshProfile = useCallback(async (): Promise<AuthSessionData | null> => {
     try {
       const resp = await authService.me();
       const data = resp.data.data as AuthSessionData;
@@ -69,10 +68,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setActiveOrganizationHeader(null);
       }
       setSession(data);
+      return data;
     } catch {
       setAuthToken(null);
       setRefreshToken(null);
       setSession(null);
+      return null;
     }
   }, []);
 
@@ -103,12 +104,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const register = async (payload: {
-    name: string;
-    email: string;
-    password: string;
-    organizationName?: string;
-  }) => {
+  const register = async (payload: RegisterPayload) => {
     try {
       const resp = await authService.register(payload);
       applySession(resp.data.data as AuthSessionData, false);
@@ -117,10 +113,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const loginWithAccessToken = async (token: string, refreshToken?: string) => {
+  const completeWorkspaceOnboarding = async (payload: WorkspaceOnboardingPayload) => {
+    try {
+      const resp = await authService.completeWorkspaceOnboarding(payload);
+      applySession(resp.data.data as AuthSessionData, true);
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, 'Failed to provision workspace'));
+    }
+  };
+
+  const loginWithAccessToken = async (
+    token: string,
+    refreshToken?: string
+  ): Promise<AuthSessionData | null> => {
     setAuthToken(token, true);
     if (refreshToken) setRefreshToken(refreshToken, true);
-    await refreshProfile();
+    return refreshProfile();
   };
 
   const logout = async () => {
@@ -169,11 +177,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         activeOrganizationId: session?.activeOrganizationId || null,
         activeOrganization,
         activeWorkspaceType,
+        needsWorkspaceOnboarding: Boolean(session?.needsWorkspaceOnboarding),
         access: session?.access || null,
         isAuthenticated: !!session?.user,
         isLoading,
         login,
         register,
+        completeWorkspaceOnboarding,
         loginWithAccessToken,
         logout,
         switchOrganization,

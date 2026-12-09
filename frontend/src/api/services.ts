@@ -1,15 +1,13 @@
 import { apiClient, getStoredRefreshToken } from './client';
+import { RegisterPayload, WorkspaceOnboardingPayload } from '../types';
 
 export const authService = {
   config: () => apiClient.get('/auth/config'),
   login: (payload: { email: string; password: string }) => apiClient.post('/auth/login', payload),
   googleToken: (idToken: string) => apiClient.post('/auth/google/token', { idToken }),
-  register: (payload: {
-    name: string;
-    email: string;
-    password: string;
-    organizationName?: string;
-  }) => apiClient.post('/auth/register', payload),
+  register: (payload: RegisterPayload) => apiClient.post('/auth/register', payload),
+  completeWorkspaceOnboarding: (payload: WorkspaceOnboardingPayload) =>
+    apiClient.post('/auth/onboarding/workspace', payload),
   logout: () =>
     apiClient.post('/auth/logout', { refreshToken: getStoredRefreshToken() }),
   me: () => apiClient.get('/auth/me'),

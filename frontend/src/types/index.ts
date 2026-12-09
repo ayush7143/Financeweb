@@ -1,4 +1,30 @@
 export type WorkspaceType = 'company' | 'personal';
+export type AccountType = 'individual' | 'business';
+
+export interface CompanyOnboardingFields {
+  organizationName: string;
+  businessEmail?: string;
+  contactPerson?: string;
+  phone?: string;
+  country?: string;
+  businessType?: string;
+  gstin?: string;
+  addressLine1?: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+}
+
+export interface RegisterPayload extends Partial<CompanyOnboardingFields> {
+  accountType: AccountType;
+  name: string;
+  email: string;
+  password: string;
+}
+
+export interface WorkspaceOnboardingPayload extends Partial<CompanyOnboardingFields> {
+  accountType: AccountType;
+}
 
 export interface UserSummary {
   id: string;
@@ -54,6 +80,7 @@ export interface AuthSessionData {
   user: UserSummary;
   activeOrganizationId: string | null;
   activeWorkspaceType?: WorkspaceType | null;
+  needsWorkspaceOnboarding?: boolean;
   organizations: Array<{
     organization: OrganizationSummary;
     roles: Array<{ _id: string; name: string; slug: string; workspaceScope?: string }>;
