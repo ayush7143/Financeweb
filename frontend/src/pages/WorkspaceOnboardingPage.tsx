@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { LogOut } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -14,11 +14,13 @@ import {
   validateCompanyOnboardingFields,
 } from '../components/auth/CompanyOnboardingFields';
 import { SubmitButton } from '../components/ui/FormControls';
+import { EASE_OUT } from '../components/motion/MotionPrimitives';
 
 export const WorkspaceOnboardingPage: React.FC = () => {
   const { user, completeWorkspaceOnboarding, logout } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const reduced = useReducedMotion();
 
   const [accountType, setAccountType] = useState<AccountType>('individual');
   const [company, setCompany] = useState<CompanyOnboardingFields>({
@@ -89,6 +91,7 @@ export const WorkspaceOnboardingPage: React.FC = () => {
 
       <AccountTypeSelector
         value={accountType}
+        layoutId="onboarding-account-type-pill"
         onChange={(next) => {
           setAccountType(next);
           setError('');
@@ -107,21 +110,38 @@ export const WorkspaceOnboardingPage: React.FC = () => {
       )}
 
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
-        {accountType === 'individual' ? (
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-xs text-slate-300 space-y-1.5">
-            <p className="font-semibold text-white">Personal Finance Workspace</p>
-            <p className="text-slate-400 leading-relaxed">
-              We will provision an isolated personal workspace with income tracking, expense
-              categorization, monthly budgets, and personal financial reports.
-            </p>
-          </div>
-        ) : (
-          <CompanyOnboardingFieldsGroup
-            values={company}
-            onChange={(patch) => setCompany((prev) => ({ ...prev, ...patch }))}
-            idPrefix="onb"
-          />
-        )}
+        <AnimatePresence mode="wait" initial={false}>
+          {accountType === 'individual' ? (
+            <motion.div
+              key="onboarding-individual"
+              initial={reduced ? false : { opacity: 0, x: -12 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={reduced ? { opacity: 0 } : { opacity: 0, x: 12 }}
+              transition={{ duration: reduced ? 0 : 0.2, ease: EASE_OUT }}
+              className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-xs text-slate-300 space-y-1.5"
+            >
+              <p className="font-semibold text-white">Personal Finance Workspace</p>
+              <p className="text-slate-400 leading-relaxed">
+                We will provision an isolated personal workspace with income tracking, expense
+                categorization, monthly budgets, and personal financial reports.
+              </p>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="onboarding-business"
+              initial={reduced ? false : { opacity: 0, x: 12 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={reduced ? { opacity: 0 } : { opacity: 0, x: -12 }}
+              transition={{ duration: reduced ? 0 : 0.2, ease: EASE_OUT }}
+            >
+              <CompanyOnboardingFieldsGroup
+                values={company}
+                onChange={(patch) => setCompany((prev) => ({ ...prev, ...patch }))}
+                idPrefix="onb"
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <SubmitButton
           loading={loading}

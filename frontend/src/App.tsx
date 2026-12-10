@@ -5,12 +5,13 @@ import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
 import { AppShell } from './components/layout/AppShell';
+import { AuthLayoutShell } from './components/auth/AuthSplitLayout';
 import { ProtectedRoute, GuestRoute } from './components/layout/ProtectedRoute';
 import { DashboardSkeleton } from './components/ui/Loaders';
 import { AppErrorBoundary, NotFoundPage } from './components/ui/ErrorPages';
+import { LoginPage } from './pages/LoginPage';
+import { RegisterPage } from './pages/RegisterPage';
 
-const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
-const RegisterPage = lazy(() => import('./pages/RegisterPage').then((m) => ({ default: m.RegisterPage })));
 const WorkspaceOnboardingPage = lazy(() =>
   import('./pages/WorkspaceOnboardingPage').then((m) => ({ default: m.WorkspaceOnboardingPage }))
 );
@@ -84,43 +85,44 @@ export const App: React.FC = () => {
                   }
                 >
               <Routes>
-                <Route
-                  path="/login"
-                  element={
-                    <GuestRoute>
-                      <LoginPage />
-                    </GuestRoute>
-                  }
-                />
-                <Route
-                  path="/register"
-                  element={
-                    <GuestRoute>
-                      <RegisterPage />
-                    </GuestRoute>
-                  }
-                />
-                <Route
-                  path="/forgot-password"
-                  element={
-                    <GuestRoute>
-                      <ForgotPasswordPage />
-                    </GuestRoute>
-                  }
-                />
-                <Route
-                  path="/reset-password"
-                  element={
-                    <GuestRoute>
-                      <ResetPasswordPage />
-                    </GuestRoute>
-                  }
-                />
-                <Route path="/auth-success" element={<AuthSuccessPage />} />
-
-                <Route element={<ProtectedRoute allowOnboarding />}>
-                  <Route path="/onboarding/workspace" element={<WorkspaceOnboardingPage />} />
+                <Route element={<AuthLayoutShell />}>
+                  <Route
+                    path="/login"
+                    element={
+                      <GuestRoute>
+                        <LoginPage />
+                      </GuestRoute>
+                    }
+                  />
+                  <Route
+                    path="/register"
+                    element={
+                      <GuestRoute>
+                        <RegisterPage />
+                      </GuestRoute>
+                    }
+                  />
+                  <Route
+                    path="/forgot-password"
+                    element={
+                      <GuestRoute>
+                        <ForgotPasswordPage />
+                      </GuestRoute>
+                    }
+                  />
+                  <Route
+                    path="/reset-password"
+                    element={
+                      <GuestRoute>
+                        <ResetPasswordPage />
+                      </GuestRoute>
+                    }
+                  />
+                  <Route element={<ProtectedRoute allowOnboarding />}>
+                    <Route path="/onboarding/workspace" element={<WorkspaceOnboardingPage />} />
+                  </Route>
                 </Route>
+                <Route path="/auth-success" element={<AuthSuccessPage />} />
 
                 <Route element={<ProtectedRoute />}>
                   <Route element={<AppShell />}>

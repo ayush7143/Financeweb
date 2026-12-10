@@ -84,7 +84,7 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <AuthSplitLayout>
+    <AuthSplitLayout modeSwitcher="login">
       <h1 className="text-xl font-bold text-white mb-1">Welcome back</h1>
       <p className="text-xs text-slate-400 mb-6">
         Sign in with your corporate account or Google Workspace.

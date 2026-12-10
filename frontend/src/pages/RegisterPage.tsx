@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Check, Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -16,7 +16,7 @@ import {
   validateCompanyOnboardingFields,
 } from '../components/auth/CompanyOnboardingFields';
 import { SubmitButton } from '../components/ui/FormControls';
-import { HoverSlideLink } from '../components/motion/MotionPrimitives';
+import { EASE_OUT, HoverSlideLink } from '../components/motion/MotionPrimitives';
 
 const PASSWORD_RULES = [
   { id: 'length', label: '8+ chars', test: (v: string) => v.length >= 8 },
@@ -29,6 +29,7 @@ export const RegisterPage: React.FC = () => {
   const { register } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const reduced = useReducedMotion();
 
   const [accountType, setAccountType] = useState<AccountType>('individual');
   const [form, setForm] = useState({
@@ -122,7 +123,10 @@ export const RegisterPage: React.FC = () => {
   };
 
   return (
-    <AuthSplitLayout cardClassName={accountType === 'business' ? 'max-w-lg' : 'max-w-md'}>
+    <AuthSplitLayout
+      modeSwitcher="register"
+      cardClassName={accountType === 'business' ? 'max-w-lg' : 'max-w-md'}
+    >
       <h1 className="text-xl font-bold text-white mb-1">Get Started with FinCore</h1>
       <p className="text-xs text-slate-400 mb-4">
         Choose how you want to use FinCore, then create your account.
@@ -130,11 +134,29 @@ export const RegisterPage: React.FC = () => {
 
       <AccountTypeSelector
         value={accountType}
+        layoutId="register-account-type-pill"
         onChange={(next) => {
           setAccountType(next);
           setError('');
         }}
       />
+
+      <motion.div
+        key={accountType}
+        initial={reduced ? false : { opacity: 0, y: 5 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: reduced ? 0 : 0.2, ease: EASE_OUT }}
+        className="mb-4 rounded-xl border border-slate-800/80 bg-slate-800/40 px-3 py-2 text-[11px] text-slate-300 flex items-center justify-between"
+      >
+        <span>
+          {accountType === 'individual'
+            ? 'Personal workspace • Instant budget & expense tracking'
+            : 'Company ERP • Multi-role RBAC, payroll & GST billing'}
+        </span>
+        <span className="text-emerald-400 font-semibold shrink-0 ml-2">
+          {accountType === 'individual' ? 'Personal Plan' : '30-Day Trial'}
+        </span>
+      </motion.div>
 
       {error && (
         <motion.div
@@ -185,13 +207,24 @@ export const RegisterPage: React.FC = () => {
           </div>
         </div>
 
-        {accountType === 'business' && (
-          <CompanyOnboardingFieldsGroup
-            values={company}
-            onChange={(patch) => setCompany((prev) => ({ ...prev, ...patch }))}
-            idPrefix="reg"
-          />
-        )}
+        <AnimatePresence initial={false}>
+          {accountType === 'business' && (
+            <motion.div
+              key="register-company-fields"
+              initial={reduced ? false : { opacity: 0, height: 0, y: 10 }}
+              animate={{ opacity: 1, height: 'auto', y: 0 }}
+              exit={reduced ? { opacity: 0 } : { opacity: 0, height: 0, y: -8 }}
+              transition={{ duration: reduced ? 0 : 0.25, ease: EASE_OUT }}
+              className="overflow-hidden"
+            >
+              <CompanyOnboardingFieldsGroup
+                values={company}
+                onChange={(patch) => setCompany((prev) => ({ ...prev, ...patch }))}
+                idPrefix="reg"
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <div>
           <label htmlFor="reg-password" className="block text-xs font-medium text-slate-300 mb-1">
@@ -269,15 +302,35 @@ export const RegisterPage: React.FC = () => {
 
       {googleEnabled && (
         <div className="mt-4">
-          <button
+          <motion.button
             type="button"
+            whileHover={reduced ? undefined : { y: -1 }}
+            whileTap={reduced ? undefined : { scale: 0.985 }}
             onClick={() => {
               window.location.href = `${API_BASE_URL}/api/v1/auth/google`;
             }}
-            className="w-full h-10 rounded-xl border border-slate-700 bg-slate-800/70 hover:bg-slate-800 text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+            className="btn-wave btn-wave-dark w-full h-10 rounded-xl border border-slate-700 bg-slate-800/70 text-slate-100 text-xs font-semibold flex items-center justify-center gap-2.5 transition-colors"
           >
-            Continue with Google
-          </button>
+            <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+              />
+            </svg>
+            <span>Continue with Google</span>
+          </motion.button>
         </div>
       )}
 

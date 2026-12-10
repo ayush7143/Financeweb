@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { Receipt } from 'lucide-react';
 
@@ -22,6 +22,7 @@ import { AnimatedTabs, HoverSlideLink } from '../components/motion/MotionPrimiti
 import { LoginPage } from '../pages/LoginPage';
 import { RegisterPage } from '../pages/RegisterPage';
 import { WorkspaceOnboardingPage } from '../pages/WorkspaceOnboardingPage';
+import { AuthLayoutShell } from '../components/auth/AuthSplitLayout';
 import { ProtectedRoute } from '../components/layout/ProtectedRoute';
 import { extractErrorMessage } from '../api/client';
 import { AxiosError } from 'axios';
@@ -846,5 +847,44 @@ describe('Enterprise UI Components', () => {
     } finally {
       mockActiveWorkspaceType = 'company';
     }
+  });
+
+  it('transitions smoothly between LoginPage and RegisterPage inside persistent AuthLayoutShell and Individual/Business tabs', async () => {
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <MotionConfig reducedMotion="always">
+          <Routes>
+            <Route element={<AuthLayoutShell />}>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
+            </Route>
+          </Routes>
+        </MotionConfig>
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText('Welcome back')).toBeInTheDocument();
+    const createAccountTab = screen.getByRole('tab', { name: /Create Account/i });
+    await act(async () => {
+      fireEvent.click(createAccountTab);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Get Started with FinCore')).toBeInTheDocument();
+    });
+    expect(screen.getByText('Personal Plan')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('radio', { name: /Business \/ Company/i }));
+    expect(screen.getByText('30-Day Trial')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Company \/ Organization Name/i)).toBeInTheDocument();
+
+    const signInTab = screen.getByRole('tab', { name: /Sign In/i });
+    await act(async () => {
+      fireEvent.click(signInTab);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Welcome back')).toBeInTheDocument();
+    });
   });
 });
