@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import axios from 'axios';
+import mongoose from 'mongoose';
 import { Router, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import passport from 'passport';
@@ -16,10 +17,11 @@ import {
 import { authenticate, asyncHandler } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { sendSuccess } from '../../utils/apiResponse';
-import { BadRequestError, ConflictError, UnauthorizedError, NotFoundError } from '../../utils/errors';
+import { BadRequestError, ConflictError, ForbiddenError, UnauthorizedError, NotFoundError } from '../../utils/errors';
 import { resolveUserAccess } from '../rbac/rbac.service';
 import { recordAuditLog } from '../audit/audit.service';
 import { sendResetEmail } from '../../services/email.service';
+import { resolveWorkspaceSubscription } from '../subscriptions/subscription.service';
 import {
   provisionCompanyWorkspace,
   provisionPersonalWorkspace,
@@ -167,6 +169,8 @@ async function buildUserPayload(userId: string, preferredOrgId?: string | null) 
     !user.isSuperAdmin && (!user.onboardingCompleted || organizations.length === 0);
 
   const access = await resolveUserAccess(user._id, activeOrgId);
+  const activeOrgDoc = activeOrgId ? await Organization.findById(activeOrgId) : null;
+  const subscription = activeOrgDoc ? await resolveWorkspaceSubscription(activeOrgDoc) : null;
 
   return {
     user: {
@@ -189,6 +193,7 @@ async function buildUserPayload(userId: string, preferredOrgId?: string | null) 
     activeOrganizationId: activeOrgId,
     activeWorkspaceType,
     needsWorkspaceOnboarding,
+    subscription,
     organizations,
     access,
   };
@@ -701,6 +706,89 @@ router.get(
   authenticate,
   asyncHandler(async (req: Request, res: Response) => {
     const profile = await buildUserPayload(req.auth!.userId, req.auth!.organizationId);
+    sendSuccess(res, profile);
+  })
+);
+
+const switchWorkspaceSchema = z.object({
+  organizationId: z.string({ required_error: 'Workspace organizationId is required' }).trim().min(1),
+  setDefault: z.boolean().optional(),
+});
+
+// Server-verified workspace switching (validates ownership/membership and resolves fresh RBAC + subscription)
+router.post(
+  '/switch-workspace',
+  authenticate,
+  validate({ body: switchWorkspaceSchema }),
+  asyncHandler(async (req: Request, res: Response) => {
+    const { organizationId, setDefault } = req.body as {
+      organizationId: string;
+      setDefault?: boolean;
+    };
+
+    if (!mongoose.isValidObjectId(organizationId)) {
+      throw new BadRequestError('Invalid workspace identifier');
+    }
+
+    const org = await Organization.findById(organizationId);
+    if (!org) {
+      throw new ForbiddenError('Target workspace does not exist');
+    }
+
+    const wsType = org.workspaceType || 'company';
+    if (wsType === 'personal') {
+      if (!org.ownerUserId || !org.ownerUserId.equals(req.auth!.userId)) {
+        throw new ForbiddenError('Personal workspace is private to its owner');
+      }
+    }
+
+    if (org.status !== 'active' && !req.auth!.isSuperAdmin) {
+      throw new ForbiddenError('Target workspace is currently suspended');
+    }
+
+    let targetMembership = null;
+    if (!req.auth!.isSuperAdmin || wsType === 'personal') {
+      targetMembership = await UserMembership.findOne({
+        userId: req.auth!.userId,
+        organizationId: org._id,
+        status: 'active',
+      });
+      if (!targetMembership) {
+        throw new ForbiddenError('You do not belong to the requested workspace');
+      }
+    }
+
+    if (setDefault && targetMembership) {
+      await UserMembership.updateMany(
+        { userId: req.auth!.userId, _id: { $ne: targetMembership._id }, isDefault: true },
+        { $set: { isDefault: false } }
+      );
+      if (!targetMembership.isDefault) {
+        targetMembership.isDefault = true;
+        await targetMembership.save();
+      }
+    }
+
+    const profile = await buildUserPayload(req.auth!.userId, org._id.toString());
+
+    await recordAuditLog({
+      organizationId: org._id,
+      userId: req.auth!.userId,
+      userEmail: req.auth!.email,
+      userRole: profile.access.roleSlugs.join(','),
+      action: 'workspace_switched',
+      module: 'auth',
+      recordId: org._id.toString(),
+      recordRef: org.name,
+      previousValues: { organizationId: req.auth!.organizationId || null },
+      newValues: {
+        organizationId: org._id.toString(),
+        workspaceType: wsType,
+        roleSlugs: profile.access.roleSlugs,
+      },
+      req,
+    });
+
     sendSuccess(res, profile);
   })
 );

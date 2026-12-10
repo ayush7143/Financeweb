@@ -51,7 +51,9 @@ export async function provisionPersonalWorkspace(
 
   const [individualRole, individualPlan, activeMembershipsCount] = await Promise.all([
     Role.findOne({ slug: 'individual_owner', organizationId: null }),
-    SubscriptionPlan.findOne({ code: 'individual_standard', isActive: true }),
+    SubscriptionPlan.findOne({ workspaceType: 'individual', isDefault: true, isActive: true }).then(
+      (p) => p || SubscriptionPlan.findOne({ code: 'individual_standard', isActive: true })
+    ),
     UserMembership.countDocuments({ userId: user._id, status: 'active' }),
   ]);
 
@@ -96,7 +98,10 @@ export async function provisionCompanyWorkspace(
     await Promise.all([
       Role.findOne({ slug: 'company_super_admin', organizationId: null }),
       Role.findOne({ slug: 'admin', organizationId: null }),
-      SubscriptionPlan.findOne({ code: 'enterprise', isActive: true }),
+      SubscriptionPlan.findOne({ code: 'enterprise', isActive: true }).then(
+        (p) =>
+          p || SubscriptionPlan.findOne({ workspaceType: 'business', isDefault: true, isActive: true })
+      ),
       UserMembership.countDocuments({ userId: user._id, status: 'active' }),
     ]);
 
@@ -124,7 +129,7 @@ export async function provisionCompanyWorkspace(
     subscription: {
       plan: businessPlan?.code || 'enterprise',
       status: 'trial',
-      maxUsers: 50,
+      maxUsers: businessPlan?.limits?.maxUsers || 50,
       licenseKey: `LIC-${crypto.randomBytes(6).toString('hex').toUpperCase()}`,
       expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
     },

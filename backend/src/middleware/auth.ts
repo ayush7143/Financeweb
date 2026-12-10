@@ -2,8 +2,12 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { env } from '../config/env';
-import { User, UserMembership, Organization, WorkspaceType } from '../models';
+import { User, UserMembership, Organization, IOrganization, WorkspaceType } from '../models';
 import { resolveUserAccess, EffectiveAccess } from '../modules/rbac/rbac.service';
+import {
+  resolveWorkspaceSubscription,
+  ResolvedSubscriptionSummary,
+} from '../modules/subscriptions/subscription.service';
 import { UnauthorizedError, ForbiddenError, BadRequestError } from '../utils/errors';
 
 export interface AuthContext {
@@ -15,6 +19,7 @@ export interface AuthContext {
   workspaceType: WorkspaceType | null;
   ownerUserId: string | null;
   access: EffectiveAccess;
+  subscription: ResolvedSubscriptionSummary | null;
 }
 
 declare global {
@@ -85,6 +90,7 @@ export const authenticate = asyncHandler(async (req: Request, _res: Response, ne
   let organizationId: string | null = null;
   let workspaceType: WorkspaceType | null = null;
   let ownerUserId: string | null = null;
+  let activeOrgDoc: IOrganization | null = null;
 
   if (requestedOrgId) {
     if (!mongoose.isValidObjectId(requestedOrgId)) {
@@ -118,6 +124,7 @@ export const authenticate = asyncHandler(async (req: Request, _res: Response, ne
     organizationId = org._id.toString();
     workspaceType = resolvedType;
     ownerUserId = org.ownerUserId ? org.ownerUserId.toString() : null;
+    activeOrgDoc = org;
   } else {
     const defaultMembership =
       (await UserMembership.findOne({ userId: user._id, isDefault: true, status: 'active' })) ||
@@ -133,6 +140,7 @@ export const authenticate = asyncHandler(async (req: Request, _res: Response, ne
           organizationId = org._id.toString();
           workspaceType = resolvedType;
           ownerUserId = org.ownerUserId ? org.ownerUserId.toString() : null;
+          activeOrgDoc = org;
         }
       }
     } else if (user.isSuperAdmin) {
@@ -144,11 +152,15 @@ export const authenticate = asyncHandler(async (req: Request, _res: Response, ne
         organizationId = firstOrg._id.toString();
         workspaceType = firstOrg.workspaceType || 'company';
         ownerUserId = firstOrg.ownerUserId ? firstOrg.ownerUserId.toString() : null;
+        activeOrgDoc = firstOrg;
       }
     }
   }
 
-  const access = await resolveUserAccess(user._id, organizationId);
+  const [access, subscription] = await Promise.all([
+    resolveUserAccess(user._id, organizationId),
+    activeOrgDoc ? resolveWorkspaceSubscription(activeOrgDoc) : Promise.resolve(null),
+  ]);
 
   req.auth = {
     userId: user._id.toString(),
@@ -159,6 +171,7 @@ export const authenticate = asyncHandler(async (req: Request, _res: Response, ne
     workspaceType,
     ownerUserId,
     access,
+    subscription,
   };
 
   next();
@@ -170,6 +183,32 @@ export function requireOrganization(req: Request, _res: Response, next: NextFunc
   }
   if (!req.auth.organizationId) {
     return next(new BadRequestError('Active organization context is required'));
+  }
+  next();
+}
+
+/**
+ * Subscription Expiry Policy Enforcement:
+ * - Preserves read-only access (GET / HEAD) to historical financial records even when expired/suspended.
+ * - Blocks new business mutations (POST / PUT / PATCH / DELETE) when workspace subscription is expired or suspended.
+ * - Platform Super Admin retains override capability to restore or manage subscriptions.
+ */
+export function requireActiveSubscription(req: Request, _res: Response, next: NextFunction): void {
+  if (!req.auth) {
+    return next(new UnauthorizedError());
+  }
+  if (req.auth.isSuperAdmin) {
+    return next();
+  }
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    return next();
+  }
+  if (req.auth.subscription?.isWriteBlocked) {
+    return next(
+      new ForbiddenError(
+        `Workspace subscription is ${req.auth.subscription.effectiveStatus}. Historical financial records remain read-only; please renew your plan or contact support.`
+      )
+    );
   }
   next();
 }

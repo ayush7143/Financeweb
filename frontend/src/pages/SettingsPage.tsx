@@ -1,17 +1,52 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, KeyRound, ShieldCheck, LogOut } from 'lucide-react';
-import { authService, organizationService, notificationService } from '../api/services';
+import {
+  AlertTriangle,
+  Building2,
+  CreditCard,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  LogOut,
+  ShieldCheck,
+  User as UserIcon,
+} from 'lucide-react';
+import {
+  authService,
+  notificationService,
+  organizationService,
+  subscriptionService,
+} from '../api/services';
 import { extractErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { StatusBadge } from '../components/ui/StatusBadge';
 import { AnimatedPage, AnimatedCard } from '../components/motion/MotionPrimitives';
 import { FormField, inputCls, SubmitButton } from '../components/ui/FormControls';
+import { ResolvedSubscriptionSummary, WorkspaceUsageSummary } from '../types';
 import { formatDate } from '../utils/format';
 
 export const SettingsPage: React.FC = () => {
-  const { user, activeOrganization, refreshProfile, hasPermission } = useAuth();
+  const {
+    user,
+    activeOrganization,
+    activeOrganizationId,
+    activeWorkspaceType,
+    subscription: sessionSubscription,
+    access,
+    refreshProfile,
+    hasPermission,
+  } = useAuth();
+  const currentWorkspaceType =
+    activeWorkspaceType || activeOrganization?.workspaceType || 'company';
+  const isPersonalWorkspace = currentWorkspaceType === 'personal';
   const { showToast } = useToast();
+
+  const [wsPlan, setWsPlan] = useState<{
+    subscription: ResolvedSubscriptionSummary;
+    usage: WorkspaceUsageSummary;
+  } | null>(null);
 
   const [name, setName] = useState(user?.name || '');
   const [phoneNumber, setPhoneNumber] = useState(user?.phoneNumber || '');
@@ -56,7 +91,20 @@ export const SettingsPage: React.FC = () => {
     notificationService.getPreferences().then((r) => {
       if (r.data.data) setNotifPrefs(r.data.data);
     }).catch(() => {});
-  }, []);
+    if (activeOrganizationId) {
+      subscriptionService
+        .getCurrent()
+        .then((r) => {
+          const payload = r.data?.data as
+            | { subscription?: ResolvedSubscriptionSummary; usage?: WorkspaceUsageSummary }
+            | undefined;
+          if (payload?.subscription && payload?.usage) {
+            setWsPlan({ subscription: payload.subscription, usage: payload.usage });
+          }
+        })
+        .catch(() => {});
+    }
+  }, [activeOrganizationId]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -106,14 +154,123 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
+  const resolvedSub = wsPlan?.subscription || sessionSubscription || null;
+  const resolvedUsage = wsPlan?.usage || null;
+
   return (
     <AnimatedPage className="space-y-6 max-w-4xl">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Profile, Security & Settings</h1>
+        <h1 className="text-2xl font-bold tracking-tight">Profile, Security &amp; Settings</h1>
         <p className="text-xs text-slate-500 mt-0.5">
-          Manage your account credentials, active sessions, login history, and organization defaults.
+          {isPersonalWorkspace
+            ? 'Manage your personal finance profile, workspace plan, active sessions, and notifications.'
+            : 'Manage your account credentials, active sessions, subscription plan, and company defaults.'}
         </p>
       </div>
+
+      {/* Active Workspace & Subscription Overview */}
+      {activeOrganization && (
+        <AnimatedCard className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-card space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                  isPersonalWorkspace
+                    ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400'
+                    : 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400'
+                }`}
+              >
+                {isPersonalWorkspace ? (
+                  <UserIcon className="w-5 h-5" />
+                ) : (
+                  <Building2 className="w-5 h-5" />
+                )}
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                    {activeOrganization.name}
+                  </h2>
+                  <StatusBadge status={currentWorkspaceType} />
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Role:{' '}
+                  <strong className="text-slate-700 dark:text-slate-200">
+                    {user?.isSuperAdmin
+                      ? 'Platform Super Admin'
+                      : access?.roleNames?.join(', ') || 'Member'}
+                  </strong>{' '}
+                  • Currency: {activeOrganization.defaultCurrency}
+                </p>
+              </div>
+            </div>
+
+            {resolvedSub && (
+              <div className="flex items-center gap-2">
+                <StatusBadge status={resolvedSub.renewalStatus} />
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  <CreditCard className="w-3.5 h-3.5 text-emerald-600" />
+                  {resolvedSub.planName}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {isPersonalWorkspace && (
+            <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-800/60 text-xs text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+              <Lock className="w-4 h-4 shrink-0" />
+              <span>
+                Personal workspace data is isolated from all company organizations and administrators.
+              </span>
+            </div>
+          )}
+
+          {resolvedSub && resolvedSub.isWriteBlocked && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                Subscription status is <strong>{resolvedSub.effectiveStatus}</strong>. Existing
+                records remain read-only until renewed.
+              </span>
+            </div>
+          )}
+
+          {resolvedSub && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
+              <div>
+                <p className="text-slate-400">Seats Used</p>
+                <p className="font-semibold">
+                  {resolvedUsage ? resolvedUsage.activeUsers : 1} /{' '}
+                  {resolvedSub.effectiveLimits.maxUsers}
+                </p>
+              </div>
+              {!isPersonalWorkspace && (
+                <div>
+                  <p className="text-slate-400">Employees</p>
+                  <p className="font-semibold">
+                    {resolvedUsage ? resolvedUsage.employees : 0} /{' '}
+                    {resolvedSub.effectiveLimits.maxEmployees || '∞'}
+                  </p>
+                </div>
+              )}
+              <div>
+                <p className="text-slate-400">Monthly Transactions</p>
+                <p className="font-semibold">
+                  {resolvedUsage ? resolvedUsage.monthlyTransactions : 0} /{' '}
+                  {resolvedSub.effectiveLimits.maxMonthlyTransactions ?? '∞'}
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-400">Renewal / Expiry</p>
+                <p className="font-semibold">
+                  {resolvedSub.expiresAt ? formatDate(resolvedSub.expiresAt) : 'No Expiry'}
+                  {resolvedSub.daysRemaining !== null ? ` (${resolvedSub.daysRemaining}d)` : ''}
+                </p>
+              </div>
+            </div>
+          )}
+        </AnimatedCard>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <AnimatedCard className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-card">
@@ -196,7 +353,9 @@ export const SettingsPage: React.FC = () => {
         </AnimatedCard>
       </div>
 
-      {activeOrganization && hasPermission(['organizations:update', 'settings:manage']) && (
+      {!isPersonalWorkspace &&
+        activeOrganization &&
+        hasPermission(['organizations:update', 'settings:manage']) && (
         <AnimatedCard className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-card">
           <form onSubmit={handleSaveOrg} className="space-y-3">
             <h2 className="text-sm font-semibold">Organization Financial Settings</h2>

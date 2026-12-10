@@ -7,6 +7,7 @@ import {
   requirePermission,
   requireOrganization,
   requireWorkspaceType,
+  requireActiveSubscription,
 } from '../../middleware/auth';
 import { uploadExcelMemory } from '../../middleware/upload';
 import { sendSuccess } from '../../utils/apiResponse';
@@ -15,7 +16,12 @@ import { calculateGstAndTds, toDecimal128 } from '../../utils/money';
 import { recordAuditLog } from '../audit/audit.service';
 
 const router = Router();
-router.use(authenticate, requireOrganization, requireWorkspaceType('company'));
+router.use(
+  authenticate,
+  requireOrganization,
+  requireWorkspaceType('company'),
+  requireActiveSubscription
+);
 
 router.post(
   '/upload',

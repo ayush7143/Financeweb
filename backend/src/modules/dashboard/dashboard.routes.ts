@@ -148,11 +148,13 @@ router.get(
         .filter((p) => p.paymentDirection === 'inbound')
         .map((p) => p.baseCurrencyAmount)
     );
-    const cashOutflow = addMoney(
-      ...periodPayments
-        .filter((p) => p.paymentDirection === 'outbound')
-        .map((p) => p.baseCurrencyAmount)
-    );
+    const cashOutflow = isPersonal
+      ? totalExpenses
+      : addMoney(
+          ...periodPayments
+            .filter((p) => p.paymentDirection === 'outbound')
+            .map((p) => p.baseCurrencyAmount)
+        );
 
     // Category breakdown
     const categoryMap = new Map<string, number>();
@@ -199,7 +201,9 @@ router.get(
         reference: e.expenseNumber,
         type: 'expense' as const,
         subType: e.expenseType,
-        party: e.vendorName || e.employeeName || e.category,
+        party: isPersonal
+          ? e.description || e.category
+          : e.vendorName || e.employeeName || e.category,
         category: e.category,
         amount: Number(toDecimal(e.baseCurrencyNetPayable).toFixed(2)),
         date: e.expenseDate,

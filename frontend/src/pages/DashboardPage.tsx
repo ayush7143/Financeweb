@@ -42,6 +42,7 @@ import { useAuth } from '../context/AuthContext';
 import { formatCurrency, formatDate } from '../utils/format';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { DashboardSkeleton } from '../components/ui/Loaders';
+import { PersonalDashboardView } from '../components/dashboard/PersonalDashboardView';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorStateBanner } from '../components/ui/ErrorPages';
 import {
@@ -122,7 +123,16 @@ interface DashboardSummary {
 }
 
 export const DashboardPage: React.FC = () => {
-  const { user, activeOrganizationId, activeOrganization, hasPermission } = useAuth();
+  const {
+    user,
+    activeOrganizationId,
+    activeOrganization,
+    activeWorkspaceType,
+    subscription,
+    hasPermission,
+  } = useAuth();
+  const isPersonalWorkspace =
+    (activeWorkspaceType || activeOrganization?.workspaceType) === 'personal';
   const reduced = useReducedMotion();
   const currency = activeOrganization?.defaultCurrency || 'INR';
 
@@ -182,13 +192,13 @@ export const DashboardPage: React.FC = () => {
         hasPermission('budgets:read')
           ? budgetService.list({ fiscalYear: year }).catch(() => ({ data: { data: [] } }))
           : Promise.resolve({ data: { data: [] } }),
-        hasPermission('invoices:read')
+        !isPersonalWorkspace && hasPermission('invoices:read')
           ? invoiceService.list({ limit: 50 }).catch(() => ({ data: { data: [] } }))
           : Promise.resolve({ data: { data: [] } }),
-        hasPermission('payments:read')
+        !isPersonalWorkspace && hasPermission('payments:read')
           ? paymentService.list({ limit: 100 }).catch(() => ({ data: { data: [] } }))
           : Promise.resolve({ data: { data: [] } }),
-        hasPermission('audit:read')
+        !isPersonalWorkspace && hasPermission('audit:read')
           ? auditService.list({ limit: 6 }).catch(() => ({ data: { data: [] } }))
           : Promise.resolve({ data: { data: [] } }),
         hasPermission('reports:read')
@@ -235,7 +245,7 @@ export const DashboardPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [year, month, startDate, endDate, activeOrganizationId, hasPermission]);
+  }, [year, month, startDate, endDate, activeOrganizationId, isPersonalWorkspace, hasPermission]);
 
   useEffect(() => {
     loadSummary();
@@ -334,6 +344,42 @@ export const DashboardPage: React.FC = () => {
   }, [paymentDist, totalPaymentCount, totalPaymentAmount, currency]);
 
   if (loading && !data) return <DashboardSkeleton />;
+
+  if (isPersonalWorkspace) {
+    return (
+      <PersonalDashboardView
+        userName={user?.name}
+        workspaceName={activeOrganization?.name || 'Personal Finance'}
+        currency={currency}
+        greeting={greeting}
+        year={year}
+        month={month}
+        startDate={startDate}
+        endDate={endDate}
+        onYearChange={setYear}
+        onMonthChange={setMonth}
+        onStartDateChange={setStartDate}
+        onEndDateChange={setEndDate}
+        onRefresh={loadSummary}
+        loading={loading}
+        error={error}
+        data={data}
+        budgets={budgets}
+        budgetUtilization={budgetUtilization}
+        categorySegments={categorySegments}
+        totalCategorySpend={totalCategorySpend}
+        forecast={forecast}
+        subscription={subscription}
+        canCreateExpense={hasPermission('expenses:create')}
+        canCreateIncome={hasPermission('income:create')}
+        aiQuestion={aiQuestion}
+        aiAnswer={aiAnswer}
+        aiLoading={aiLoading}
+        onAiQuestionChange={setAiQuestion}
+        onAskAi={handleAskAi}
+      />
+    );
+  }
 
   const kpis = data?.kpis;
   const profitMargin =

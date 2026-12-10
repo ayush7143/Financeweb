@@ -17,6 +17,7 @@ import {
   requirePermission,
   requireOrganization,
   requireWorkspaceType,
+  requireActiveSubscription,
 } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { sendSuccess } from '../../utils/apiResponse';
@@ -25,9 +26,10 @@ import { recordAuditLog } from '../audit/audit.service';
 import { AUDIT_ONLY_SUPERADMIN_KEYS, PLATFORM_ONLY_PERMISSION_KEYS } from '../rbac/rbac.catalog';
 import { countActiveCompanySuperAdmins } from '../rbac/rbac.service';
 import { sendResetEmail } from '../../services/email.service';
+import { resolveWorkspaceSubscription } from '../subscriptions/subscription.service';
 
 const router = Router();
-router.use(authenticate, requireWorkspaceType('company'));
+router.use(authenticate, requireWorkspaceType('company'), requireActiveSubscription);
 
 router.get(
   '/',
@@ -101,8 +103,9 @@ router.post(
     const org = await Organization.findById(orgId);
     if (!org) throw new NotFoundError('Organization not found');
 
+    const resolvedSub = await resolveWorkspaceSubscription(org);
     const currentMemberCount = await UserMembership.countDocuments({ organizationId: orgId });
-    if (currentMemberCount >= org.subscription.maxUsers) {
+    if (currentMemberCount >= resolvedSub.effectiveLimits.maxUsers) {
       throw new ForbiddenError('Organization user seat limit reached for current subscription plan');
     }
 

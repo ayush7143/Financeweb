@@ -8,6 +8,7 @@ import {
   requirePermission,
   requireOrganization,
   requireWorkspaceType,
+  requireActiveSubscription,
 } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { uploadAttachment, uploadExcelMemory, verifyDiskAttachmentsMagicBytes } from '../../middleware/upload';
@@ -23,7 +24,12 @@ import {
 } from '../../utils/bulkExcel';
 
 const router = Router();
-router.use(authenticate, requireOrganization, requireWorkspaceType('company'));
+router.use(
+  authenticate,
+  requireOrganization,
+  requireWorkspaceType('company'),
+  requireActiveSubscription
+);
 
 function sanitizeVendorForCaller(vendorDoc: unknown, canReadBank: boolean) {
   const obj =

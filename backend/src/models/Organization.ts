@@ -38,6 +38,14 @@ export interface IOrganization extends Document<mongoose.Types.ObjectId> {
     maxUsers: number;
     licenseKey: string;
     expiresAt?: Date;
+    customLimits?: {
+      maxUsers?: number | null;
+      maxEmployees?: number | null;
+      maxMonthlyTransactions?: number | null;
+      storageQuotaMb?: number | null;
+    };
+    lastRenewedAt?: Date;
+    notes?: string;
   };
   createdBy?: mongoose.Types.ObjectId;
 }
@@ -88,6 +96,14 @@ const organizationSchema = new Schema<IOrganization>(
       maxUsers: { type: Number, default: 100 },
       licenseKey: { type: String, required: true },
       expiresAt: { type: Date },
+      customLimits: {
+        maxUsers: { type: Number, default: null },
+        maxEmployees: { type: Number, default: null },
+        maxMonthlyTransactions: { type: Number, default: null },
+        storageQuotaMb: { type: Number, default: null },
+      },
+      lastRenewedAt: { type: Date },
+      notes: { type: String, trim: true, maxlength: 500 },
     },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },

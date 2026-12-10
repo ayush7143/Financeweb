@@ -8,6 +8,7 @@ import {
   requirePermission,
   requireOrganization,
   requireWorkspaceType,
+  requireActiveSubscription,
 } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { sendSuccess, sendPaginated } from '../../utils/apiResponse';
@@ -97,7 +98,12 @@ router.post(
   })
 );
 
-router.use(authenticate, requireOrganization, requireWorkspaceType('company'));
+router.use(
+  authenticate,
+  requireOrganization,
+  requireWorkspaceType('company'),
+  requireActiveSubscription
+);
 
 router.get(
   '/',

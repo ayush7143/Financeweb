@@ -11,10 +11,30 @@ import {
   EffectiveAccess,
   OrganizationSummary,
   RegisterPayload,
+  ResolvedSubscriptionSummary,
   UserSummary,
   WorkspaceOnboardingPayload,
   WorkspaceType,
 } from '../types';
+
+const WORKSPACE_CACHE_PREFIXES = ['fincore.workspace.', 'fincore.cache.', 'fincore.dashboard.'];
+
+export function clearWorkspaceSpecificCaches(): void {
+  try {
+    for (const store of [sessionStorage, localStorage]) {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < store.length; i += 1) {
+        const key = store.key(i);
+        if (key && WORKSPACE_CACHE_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((k) => store.removeItem(k));
+    }
+  } catch {
+    // ignore storage access issues
+  }
+}
 
 interface AuthContextValue {
   user: UserSummary | null;
@@ -22,6 +42,7 @@ interface AuthContextValue {
   activeOrganizationId: string | null;
   activeOrganization: OrganizationSummary | null;
   activeWorkspaceType: WorkspaceType | null;
+  subscription?: ResolvedSubscriptionSummary | null;
   needsWorkspaceOnboarding?: boolean;
   access: EffectiveAccess | null;
   isAuthenticated: boolean;
@@ -31,7 +52,7 @@ interface AuthContextValue {
   completeWorkspaceOnboarding?: (payload: WorkspaceOnboardingPayload) => Promise<void>;
   loginWithAccessToken: (token: string, refreshToken?: string) => Promise<AuthSessionData | null>;
   logout: () => Promise<void>;
-  switchOrganization: (orgId: string) => Promise<void>;
+  switchOrganization: (orgId: string, setDefault?: boolean) => Promise<AuthSessionData | void>;
   refreshProfile: () => Promise<AuthSessionData | null>;
   hasPermission: (perm: string | string[]) => boolean;
 }
@@ -140,14 +161,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setAuthToken(null);
       setRefreshToken(null);
       setActiveOrganizationHeader(null);
+      clearWorkspaceSpecificCaches();
       sessionStorage.removeItem('rememberMe');
       setSession(null);
     }
   };
 
-  const switchOrganization = async (orgId: string) => {
-    setActiveOrganizationHeader(orgId);
-    await refreshProfile();
+  const switchOrganization = async (orgId: string, setDefault = false): Promise<AuthSessionData> => {
+    try {
+      const resp = await authService.switchWorkspace({ organizationId: orgId, setDefault });
+      const data = resp.data.data as AuthSessionData;
+      clearWorkspaceSpecificCaches();
+      setActiveOrganizationHeader(data.activeOrganizationId || null);
+      setSession(data);
+      return data;
+    } catch (err) {
+      throw new Error(extractErrorMessage(err, 'Failed to switch workspace'));
+    }
   };
 
   const hasPermission = useCallback(
@@ -177,6 +207,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         activeOrganizationId: session?.activeOrganizationId || null,
         activeOrganization,
         activeWorkspaceType,
+        subscription: session?.subscription || null,
         needsWorkspaceOnboarding: Boolean(session?.needsWorkspaceOnboarding),
         access: session?.access || null,
         isAuthenticated: !!session?.user,

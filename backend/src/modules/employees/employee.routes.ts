@@ -1,19 +1,21 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
-import { Employee, getNextSequence } from '../../models';
+import { Employee, Organization, getNextSequence } from '../../models';
 import {
   authenticate,
   asyncHandler,
   requirePermission,
   requireOrganization,
   requireWorkspaceType,
+  requireActiveSubscription,
 } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { uploadExcelMemory } from '../../middleware/upload';
 import { sendSuccess, sendPaginated } from '../../utils/apiResponse';
-import { BadRequestError, NotFoundError } from '../../utils/errors';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { toDecimal128 } from '../../utils/money';
 import { recordAuditLog } from '../audit/audit.service';
+import { resolveWorkspaceSubscription } from '../subscriptions/subscription.service';
 import {
   buildExcelTemplateBuffer,
   parseUploadedSpreadsheet,
@@ -22,7 +24,12 @@ import {
 } from '../../utils/bulkExcel';
 
 const router = Router();
-router.use(authenticate, requireOrganization, requireWorkspaceType('company'));
+router.use(
+  authenticate,
+  requireOrganization,
+  requireWorkspaceType('company'),
+  requireActiveSubscription
+);
 
 function sanitizeEmployee(empDoc: unknown, canReadBank: boolean) {
   const obj =
@@ -182,6 +189,19 @@ router.post(
   validate({ body: employeeSchema }),
   asyncHandler(async (req: Request, res: Response) => {
     const orgId = req.auth!.organizationId!;
+    const org = await Organization.findById(orgId);
+    if (!org) throw new NotFoundError('Organization not found');
+    const resolvedSub = await resolveWorkspaceSubscription(org);
+    const currentEmployeesCount = await Employee.countDocuments({ organizationId: orgId });
+    if (
+      resolvedSub.effectiveLimits.maxEmployees > 0 &&
+      currentEmployeesCount >= resolvedSub.effectiveLimits.maxEmployees
+    ) {
+      throw new ForbiddenError(
+        'Organization employee limit reached for current subscription plan'
+      );
+    }
+
     const employeeCode = await getNextSequence(`employee:${orgId}`, 'EMP', 4);
     const ss = req.body.salaryStructure || {};
 
@@ -228,6 +248,11 @@ router.post(
     const existingEmployees = await Employee.find({ organizationId: orgId })
       .select('email')
       .lean();
+    const org = await Organization.findById(orgId);
+    const resolvedSub = org ? await resolveWorkspaceSubscription(org) : null;
+    const maxEmployees = resolvedSub?.effectiveLimits.maxEmployees || 0;
+    let currentEmpCount = existingEmployees.length;
+
     const seenEmails = new Set(
       existingEmployees.map((e) => String(e.email || '').trim().toLowerCase()).filter(Boolean)
     );
@@ -237,6 +262,15 @@ router.post(
     let skippedCount = 0;
 
     for (const { rowNumber, fields } of rows) {
+      if (maxEmployees > 0 && currentEmpCount >= maxEmployees) {
+        errors.push({
+          row: rowNumber,
+          label: `Row ${rowNumber}`,
+          reason: `Employee limit (${maxEmployees}) reached for current subscription plan`,
+          type: 'validation',
+        });
+        continue;
+      }
       const fullName = pickField(fields, ['Full Name', 'Employee Name', 'Name', 'fullName']);
       const email = pickField(fields, ['Email', 'Work Email', 'Official Email', 'email']);
       const label = fullName || email || `Row ${rowNumber}`;
@@ -328,6 +362,7 @@ router.post(
       });
 
       seenEmails.add(normEmail);
+      currentEmpCount += 1;
       created.push({
         _id: employee._id.toString(),
         employeeCode: employee.employeeCode,

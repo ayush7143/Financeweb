@@ -63,7 +63,183 @@ export interface OrganizationSummary {
     maxUsers: number;
     licenseKey: string;
     expiresAt?: string;
+    customLimits?: {
+      maxUsers?: number | null;
+      maxEmployees?: number | null;
+      maxMonthlyTransactions?: number | null;
+      storageQuotaMb?: number | null;
+    };
+    lastRenewedAt?: string;
+    notes?: string;
   };
+}
+
+export interface SubscriptionLimits {
+  maxUsers: number;
+  maxEmployees: number;
+  maxMonthlyTransactions: number | null;
+  storageQuotaMb: number;
+}
+
+export interface SubscriptionPlanSummary {
+  _id: string;
+  code: string;
+  name: string;
+  workspaceType: AccountType;
+  description?: string;
+  features: string[];
+  enabledModules: string[];
+  limits: SubscriptionLimits;
+  rbacFeatures: {
+    customRoles: boolean;
+    auditLogs: boolean;
+    multiStageApprovals: boolean;
+    advancedReporting: boolean;
+  };
+  isDefault: boolean;
+  isActive: boolean;
+  sortOrder: number;
+  metadata?: Record<string, unknown>;
+}
+
+export interface ResolvedSubscriptionSummary {
+  planId: string | null;
+  planCode: string;
+  planName: string;
+  planWorkspaceType: AccountType;
+  orgWorkspaceType: WorkspaceType;
+  rawStatus: 'active' | 'trial' | 'suspended' | 'expired';
+  effectiveStatus: 'active' | 'trial' | 'suspended' | 'expired';
+  renewalStatus: 'active' | 'trial' | 'expiring_soon' | 'expired' | 'suspended';
+  isExpired: boolean;
+  isExpiringSoon: boolean;
+  isWriteBlocked: boolean;
+  expiresAt: string | null;
+  lastRenewedAt: string | null;
+  daysRemaining: number | null;
+  licenseKey: string;
+  planDefaults: SubscriptionLimits;
+  overrides: {
+    maxUsers: number | null;
+    maxEmployees: number | null;
+    maxMonthlyTransactions: number | null;
+    storageQuotaMb: number | null;
+  };
+  effectiveLimits: SubscriptionLimits;
+  enabledModules: string[];
+  features: string[];
+  rbacFeatures: {
+    customRoles: boolean;
+    auditLogs: boolean;
+    multiStageApprovals: boolean;
+    advancedReporting: boolean;
+  };
+  notes?: string | null;
+}
+
+export interface WorkspaceUsageSummary {
+  activeUsers: number;
+  totalMembers: number;
+  employees: number;
+  monthlyTransactions: number;
+}
+
+export interface PlatformOverviewResponse {
+  totals: {
+    totalWorkspaces: number;
+    activeWorkspaces: number;
+    suspendedWorkspaces: number;
+    companyWorkspaces: number;
+    personalWorkspaces: number;
+    activeMemberships: number;
+    activeSubscriptions: number;
+    trialSubscriptions: number;
+    expiringSoonSubscriptions: number;
+    expiredSubscriptions: number;
+    suspendedSubscriptions: number;
+  };
+  planDistribution: Array<{
+    planCode: string;
+    planName: string;
+    workspaceType: string;
+    count: number;
+  }>;
+  growthTrend: Array<{
+    month: string;
+    label: string;
+    company: number;
+    personal: number;
+    total: number;
+  }>;
+}
+
+export interface PlatformDirectoryItem {
+  _id: string;
+  name: string;
+  slug: string;
+  workspaceType: WorkspaceType;
+  status: 'active' | 'suspended';
+  defaultCurrency: string;
+  gstin?: string;
+  businessType?: string;
+  createdAt?: string;
+  primaryContact: {
+    name: string;
+    email: string;
+  };
+  memberCount: number;
+  totalMembers: number;
+  subscription: ResolvedSubscriptionSummary;
+}
+
+export interface OrganizationDetailsResponse {
+  workspace: OrganizationSummary & {
+    email?: string;
+    contactPerson?: string;
+    phone?: string;
+    businessType?: string;
+    createdAt?: string;
+  };
+  owner: {
+    _id: string;
+    name: string;
+    email: string;
+    status: string;
+    primaryAccountType?: string;
+    authProvider?: string;
+    lastLoginAt?: string | null;
+  } | null;
+  members: Array<{
+    membershipId: string;
+    userId: string;
+    name: string;
+    email: string;
+    userStatus: string;
+    authProvider?: string;
+    lastLoginAt?: string | null;
+    membershipStatus: string;
+    department?: string;
+    isDefault: boolean;
+    roles: Array<{ _id: string; name: string; slug: string }>;
+  }>;
+  subscription: ResolvedSubscriptionSummary;
+  usage: WorkspaceUsageSummary;
+  companyCounts: {
+    vendors: number;
+    invoices: number;
+    payrollRuns: number;
+  } | null;
+  privacyNotice: string | null;
+  recentAdminAudit: Array<{
+    _id: string;
+    action: string;
+    module: string;
+    userEmail?: string;
+    recordRef?: string;
+    previousValues?: Record<string, unknown>;
+    newValues?: Record<string, unknown>;
+    createdAt: string;
+  }>;
 }
 
 export interface EffectiveAccess {
@@ -81,6 +257,7 @@ export interface AuthSessionData {
   activeOrganizationId: string | null;
   activeWorkspaceType?: WorkspaceType | null;
   needsWorkspaceOnboarding?: boolean;
+  subscription?: ResolvedSubscriptionSummary | null;
   organizations: Array<{
     organization: OrganizationSummary;
     roles: Array<{ _id: string; name: string; slug: string; workspaceScope?: string }>;

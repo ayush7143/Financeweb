@@ -7,6 +7,7 @@ import {
   requirePermission,
   requireOrganization,
   requireWorkspaceType,
+  requireActiveSubscription,
 } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { uploadAttachment, verifyDiskAttachmentsMagicBytes } from '../../middleware/upload';
@@ -21,7 +22,12 @@ import { checkBudgetThresholdsForExpense, checkTransactionAnomaly } from '../aut
 import { createNotification } from '../notifications/notification.service';
 
 const router = Router();
-router.use(authenticate, requireOrganization, requireWorkspaceType(['company', 'personal']));
+router.use(
+  authenticate,
+  requireOrganization,
+  requireWorkspaceType(['company', 'personal']),
+  requireActiveSubscription
+);
 
 router.get(
   '/',

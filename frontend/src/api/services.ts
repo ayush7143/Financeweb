@@ -11,6 +11,8 @@ export const authService = {
   logout: () =>
     apiClient.post('/auth/logout', { refreshToken: getStoredRefreshToken() }),
   me: () => apiClient.get('/auth/me'),
+  switchWorkspace: (payload: { organizationId: string; setDefault?: boolean }) =>
+    apiClient.post('/auth/switch-workspace', payload),
   updateProfile: (payload: { name?: string; phoneNumber?: string; avatarUrl?: string }) =>
     apiClient.put('/auth/profile', payload),
   changePassword: (payload: { currentPassword?: string; newPassword: string }) =>
@@ -27,14 +29,46 @@ export const authService = {
 
 export const organizationService = {
   list: () => apiClient.get('/organizations'),
+  platformOverview: () => apiClient.get('/organizations/platform/overview'),
+  platformDirectory: (params?: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    workspaceType?: 'all' | 'company' | 'personal';
+    status?: 'all' | 'active' | 'suspended';
+    plan?: string;
+    subscriptionStatus?: string;
+    sortBy?: 'createdAt' | 'name' | 'status' | 'expiresAt';
+    sortOrder?: 'asc' | 'desc';
+  }) => apiClient.get('/organizations/platform/directory', { params }),
+  details: (id: string) => apiClient.get(`/organizations/${id}/details`),
   create: (payload: Record<string, unknown>) => apiClient.post('/organizations', payload),
   get: (id: string) => apiClient.get(`/organizations/${id}`),
   update: (id: string, payload: Record<string, unknown>) =>
     apiClient.put(`/organizations/${id}`, payload),
-  updateStatus: (id: string, status: 'active' | 'suspended') =>
-    apiClient.patch(`/organizations/${id}/status`, { status }),
+  updateStatus: (
+    id: string,
+    payload: { status: 'active' | 'suspended'; reason: string; confirmName: string }
+  ) => apiClient.patch(`/organizations/${id}/status`, payload),
   updateSubscription: (id: string, payload: Record<string, unknown>) =>
     apiClient.patch(`/organizations/${id}/subscription`, payload),
+};
+
+export const subscriptionService = {
+  listPlans: (params?: { workspaceType?: 'individual' | 'business'; includeInactive?: boolean }) =>
+    apiClient.get('/subscriptions/plans', { params }),
+  createPlan: (payload: Record<string, unknown>) =>
+    apiClient.post('/subscriptions/plans', payload),
+  updatePlan: (id: string, payload: Record<string, unknown>) =>
+    apiClient.put(`/subscriptions/plans/${id}`, payload),
+  updatePlanStatus: (
+    id: string,
+    payload: { isActive: boolean; replacementPlanId?: string; replacementPlanCode?: string }
+  ) => apiClient.patch(`/subscriptions/plans/${id}/status`, payload),
+  getCurrent: () => apiClient.get('/subscriptions/current'),
+  getWorkspaceSubscription: (orgId: string) => apiClient.get(`/subscriptions/workspaces/${orgId}`),
+  updateWorkspaceSubscription: (orgId: string, payload: Record<string, unknown>) =>
+    apiClient.patch(`/subscriptions/workspaces/${orgId}`, payload),
 };
 
 export const userService = {

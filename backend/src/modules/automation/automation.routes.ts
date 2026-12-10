@@ -7,6 +7,7 @@ import {
   requirePermission,
   requireOrganization,
   requireWorkspaceType,
+  requireActiveSubscription,
 } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { sendSuccess } from '../../utils/apiResponse';
@@ -14,7 +15,12 @@ import { NotFoundError } from '../../utils/errors';
 import { runOrganizationAutomations } from './automation.service';
 
 const router = Router();
-router.use(authenticate, requireOrganization, requireWorkspaceType('company'));
+router.use(
+  authenticate,
+  requireOrganization,
+  requireWorkspaceType('company'),
+  requireActiveSubscription
+);
 
 router.get(
   '/recurring',

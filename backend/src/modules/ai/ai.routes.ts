@@ -10,13 +10,19 @@ import {
   requirePermission,
   requireOrganization,
   requireWorkspaceType,
+  requireActiveSubscription,
 } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { sendSuccess } from '../../utils/apiResponse';
 import { addMoney, subMoney } from '../../utils/money';
 
 const router = Router();
-router.use(authenticate, requireOrganization, requireWorkspaceType(['company', 'personal']));
+router.use(
+  authenticate,
+  requireOrganization,
+  requireWorkspaceType(['company', 'personal']),
+  requireActiveSubscription
+);
 
 const openai = env.OPENAI_API_KEY ? new OpenAI({ apiKey: env.OPENAI_API_KEY }) : null;
 

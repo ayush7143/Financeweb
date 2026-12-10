@@ -8,6 +8,7 @@ import {
   requirePermission,
   requireOrganization,
   requireWorkspaceType,
+  requireActiveSubscription,
 } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { uploadAttachment, verifyDiskAttachmentsMagicBytes } from '../../middleware/upload';
@@ -19,7 +20,12 @@ import { generateInvoicePdfBuffer } from '../../services/pdf.service';
 import { recordAuditLog } from '../audit/audit.service';
 
 const router = Router();
-router.use(authenticate, requireOrganization, requireWorkspaceType('company'));
+router.use(
+  authenticate,
+  requireOrganization,
+  requireWorkspaceType('company'),
+  requireActiveSubscription
+);
 
 router.get(
   '/',

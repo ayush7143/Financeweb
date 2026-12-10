@@ -43,6 +43,9 @@ import {
   computeOuterTooltipPlacement,
 } from '../components/charts/InteractiveDoughnutChart';
 import { ReportsPage } from '../pages/ReportsPage';
+import { OrganizationsPage } from '../pages/OrganizationsPage';
+import { DashboardPage } from '../pages/DashboardPage';
+import { SettingsPage } from '../pages/SettingsPage';
 import { formatCurrency } from '../utils/format';
 
 const mockChangePassword = vi.fn().mockResolvedValue({ data: { data: { message: 'ok' } } });
@@ -54,6 +57,184 @@ const mockLogin = vi.fn();
 const mockRegister = vi.fn().mockResolvedValue(undefined);
 const mockCompleteWorkspaceOnboarding = vi.fn().mockResolvedValue(undefined);
 let mockActiveWorkspaceType: 'company' | 'personal' = 'company';
+let mockIsSuperAdmin = false;
+let mockAuthOrgs: Array<{
+  organization: {
+    _id: string;
+    name: string;
+    slug: string;
+    workspaceType: 'company' | 'personal';
+    status: 'active' | 'suspended';
+    defaultCurrency: string;
+  };
+  roles: Array<{ _id: string; name: string; slug: string }>;
+  isDefault: boolean;
+}> = [];
+const mockGetCurrentSub = vi.fn().mockResolvedValue({
+  data: {
+    data: {
+      subscription: {
+        planId: 'plan-1',
+        planCode: 'individual_standard',
+        planName: 'Individual Standard',
+        planWorkspaceType: 'individual',
+        orgWorkspaceType: 'personal',
+        rawStatus: 'active',
+        effectiveStatus: 'active',
+        renewalStatus: 'active',
+        isExpired: false,
+        isExpiringSoon: false,
+        isWriteBlocked: false,
+        expiresAt: null,
+        lastRenewedAt: null,
+        daysRemaining: null,
+        licenseKey: 'LIC-SET-1',
+        planDefaults: { maxUsers: 1, maxEmployees: 0, maxMonthlyTransactions: 500, storageQuotaMb: 512 },
+        overrides: { maxUsers: null, maxEmployees: null, maxMonthlyTransactions: null, storageQuotaMb: null },
+        effectiveLimits: { maxUsers: 1, maxEmployees: 0, maxMonthlyTransactions: 500, storageQuotaMb: 512 },
+        enabledModules: [],
+        features: [],
+        rbacFeatures: { customRoles: false, auditLogs: false, multiStageApprovals: false, advancedReporting: false },
+      },
+      usage: { activeUsers: 1, totalMembers: 1, employees: 0, monthlyTransactions: 4 },
+    },
+  },
+});
+const mockOrgDirectory = vi.fn().mockResolvedValue({
+  data: {
+    data: [
+      {
+        _id: 'org-alpha',
+        name: 'Alpha Fintech Corp',
+        slug: 'alpha-fintech-11',
+        workspaceType: 'company',
+        status: 'active',
+        defaultCurrency: 'INR',
+        primaryContact: { name: 'Alpha Admin', email: 'alpha@fincore.dev' },
+        memberCount: 4,
+        totalMembers: 4,
+        subscription: {
+          planId: 'plan-ent',
+          planCode: 'enterprise',
+          planName: 'Business Enterprise',
+          planWorkspaceType: 'business',
+          orgWorkspaceType: 'company',
+          rawStatus: 'active',
+          effectiveStatus: 'active',
+          renewalStatus: 'active',
+          isExpired: false,
+          isExpiringSoon: false,
+          isWriteBlocked: false,
+          expiresAt: '2027-01-01T00:00:00.000Z',
+          lastRenewedAt: null,
+          daysRemaining: 300,
+          licenseKey: 'LIC-ALPHA',
+          planDefaults: { maxUsers: 500, maxEmployees: 2000, maxMonthlyTransactions: null, storageQuotaMb: 51200 },
+          overrides: { maxUsers: null, maxEmployees: null, maxMonthlyTransactions: null, storageQuotaMb: null },
+          effectiveLimits: { maxUsers: 500, maxEmployees: 2000, maxMonthlyTransactions: null, storageQuotaMb: 51200 },
+          enabledModules: ['dashboard', 'expenses'],
+          features: [],
+          rbacFeatures: { customRoles: true, auditLogs: true, multiStageApprovals: true, advancedReporting: true },
+        },
+      },
+      {
+        _id: 'org-personal',
+        name: "Priya's Personal Finance",
+        slug: 'priya-personal-22',
+        workspaceType: 'personal',
+        status: 'active',
+        defaultCurrency: 'INR',
+        primaryContact: { name: 'Priya', email: 'priya@gmail.com' },
+        memberCount: 1,
+        totalMembers: 1,
+        subscription: {
+          planId: 'plan-ind',
+          planCode: 'individual_standard',
+          planName: 'Individual Standard',
+          planWorkspaceType: 'individual',
+          orgWorkspaceType: 'personal',
+          rawStatus: 'active',
+          effectiveStatus: 'active',
+          renewalStatus: 'active',
+          isExpired: false,
+          isExpiringSoon: false,
+          isWriteBlocked: false,
+          expiresAt: null,
+          lastRenewedAt: null,
+          daysRemaining: null,
+          licenseKey: 'LIC-PRIYA',
+          planDefaults: { maxUsers: 1, maxEmployees: 0, maxMonthlyTransactions: 500, storageQuotaMb: 512 },
+          overrides: { maxUsers: null, maxEmployees: null, maxMonthlyTransactions: null, storageQuotaMb: null },
+          effectiveLimits: { maxUsers: 1, maxEmployees: 0, maxMonthlyTransactions: 500, storageQuotaMb: 512 },
+          enabledModules: ['dashboard', 'expenses'],
+          features: [],
+          rbacFeatures: { customRoles: false, auditLogs: false, multiStageApprovals: false, advancedReporting: false },
+        },
+      },
+    ],
+    meta: { page: 1, limit: 10, total: 2, totalPages: 1 },
+  },
+});
+const mockOrgDetails = vi.fn().mockResolvedValue({
+  data: {
+    data: {
+      workspace: {
+        _id: 'org-personal',
+        name: "Priya's Personal Finance",
+        slug: 'priya-personal-22',
+        workspaceType: 'personal',
+        status: 'active',
+        defaultCurrency: 'INR',
+      },
+      owner: {
+        _id: 'u-priya',
+        name: 'Priya',
+        email: 'priya@gmail.com',
+        status: 'active',
+      },
+      members: [
+        {
+          membershipId: 'm-1',
+          userId: 'u-priya',
+          name: 'Priya',
+          email: 'priya@gmail.com',
+          userStatus: 'active',
+          membershipStatus: 'active',
+          isDefault: true,
+          roles: [{ _id: 'r1', name: 'Individual Owner', slug: 'individual_owner' }],
+        },
+      ],
+      subscription: {
+        planId: 'plan-ind',
+        planCode: 'individual_standard',
+        planName: 'Individual Standard',
+        planWorkspaceType: 'individual',
+        orgWorkspaceType: 'personal',
+        rawStatus: 'active',
+        effectiveStatus: 'active',
+        renewalStatus: 'active',
+        isExpired: false,
+        isExpiringSoon: false,
+        isWriteBlocked: false,
+        expiresAt: null,
+        lastRenewedAt: null,
+        daysRemaining: null,
+        licenseKey: 'LIC-PRIYA',
+        planDefaults: { maxUsers: 1, maxEmployees: 0, maxMonthlyTransactions: 500, storageQuotaMb: 512 },
+        overrides: { maxUsers: null, maxEmployees: null, maxMonthlyTransactions: null, storageQuotaMb: null },
+        effectiveLimits: { maxUsers: 1, maxEmployees: 0, maxMonthlyTransactions: 500, storageQuotaMb: 512 },
+        enabledModules: [],
+        features: [],
+        rbacFeatures: { customRoles: false, auditLogs: false, multiStageApprovals: false, advancedReporting: false },
+      },
+      usage: { activeUsers: 1, totalMembers: 1, employees: 0, monthlyTransactions: 7 },
+      companyCounts: null,
+      privacyNotice: 'Personal financial transactions remain strictly private.',
+      recentAdminAudit: [],
+    },
+  },
+});
+const mockOrgUpdateStatus = vi.fn().mockResolvedValue({ data: { data: {} } });
 const mockHasPermission = (p: string | string[]) => {
   const list = Array.isArray(p) ? p : [p];
   return (
@@ -79,14 +260,140 @@ vi.mock('../api/services', () => ({
   authService: {
     config: vi.fn().mockResolvedValue({ data: { data: { googleEnabled: true } } }),
     changePassword: (...args: unknown[]) => mockChangePassword(...args),
+    getSessions: vi.fn().mockResolvedValue({ data: { data: [] } }),
+    getLoginHistory: vi.fn().mockResolvedValue({ data: { data: [] } }),
   },
   notificationService: {
     list: vi.fn().mockResolvedValue({ data: { data: { notifications: [], unreadCount: 0 } } }),
+    getPreferences: vi.fn().mockResolvedValue({ data: { data: {} } }),
+    updatePreferences: vi.fn().mockResolvedValue({ data: { data: {} } }),
     markAllRead: vi.fn(),
+  },
+  dashboardService: {
+    summary: vi.fn().mockResolvedValue({
+      data: {
+        data: {
+          kpis: {
+            totalExpenses: 25000,
+            monthlyExpenses: 25000,
+            yearlyExpenses: 25000,
+            pendingApprovalsCount: 0,
+            pendingApprovalsAmount: 0,
+            approvedExpensesCount: 1,
+            approvedExpensesAmount: 25000,
+            rejectedExpensesCount: 0,
+            rejectedExpensesAmount: 0,
+            vendorPayments: 0,
+            employeeReimbursements: 0,
+            salaryExpenses: 0,
+            totalIncome: 80000,
+            netProfitLoss: 55000,
+            outstandingPayables: 0,
+            outstandingReceivables: 0,
+          },
+          cashFlow: { inflow: 80000, outflow: 25000, netCashFlow: 55000 },
+          categoryBreakdown: [{ category: 'Groceries', amount: 25000 }],
+          monthlyTrend: [{ name: 'May', income: 80000, expenses: 25000, netProfit: 55000 }],
+          recentTransactions: [],
+          pendingApprovalQueue: [],
+        },
+      },
+    }),
+  },
+  budgetService: {
+    list: vi.fn().mockResolvedValue({ data: { data: [] } }),
+  },
+  invoiceService: {
+    list: vi.fn().mockResolvedValue({ data: { data: [] } }),
+  },
+  paymentService: {
+    list: vi.fn().mockResolvedValue({ data: { data: [] } }),
+  },
+  auditService: {
+    list: vi.fn().mockResolvedValue({ data: { data: [] } }),
+  },
+  aiService: {
+    forecast: vi.fn().mockResolvedValue({ data: { data: { forecast: [] } } }),
+    ask: vi.fn().mockResolvedValue({ data: { data: { answer: 'OK' } } }),
   },
   reportService: {
     get: (...args: unknown[]) => mockReportGet(...args),
     exportFile: vi.fn(),
+  },
+  organizationService: {
+    list: vi.fn().mockResolvedValue({ data: { data: [] } }),
+    platformOverview: vi.fn().mockResolvedValue({
+      data: {
+        data: {
+          totals: {
+            totalWorkspaces: 2,
+            activeWorkspaces: 2,
+            suspendedWorkspaces: 0,
+            companyWorkspaces: 1,
+            personalWorkspaces: 1,
+            activeMemberships: 5,
+            activeSubscriptions: 2,
+            trialSubscriptions: 0,
+            expiringSoonSubscriptions: 0,
+            expiredSubscriptions: 0,
+            suspendedSubscriptions: 0,
+          },
+          planDistribution: [
+            { planCode: 'enterprise', planName: 'Business Enterprise', workspaceType: 'business', count: 1 },
+            { planCode: 'individual_standard', planName: 'Individual Standard', workspaceType: 'individual', count: 1 },
+          ],
+          growthTrend: [
+            { month: '2026-07', label: 'Jul 26', company: 0, personal: 0, total: 0 },
+            { month: '2026-08', label: 'Aug 26', company: 0, personal: 0, total: 0 },
+            { month: '2026-09', label: 'Sep 26', company: 0, personal: 0, total: 0 },
+            { month: '2026-10', label: 'Oct 26', company: 0, personal: 0, total: 0 },
+            { month: '2026-11', label: 'Nov 26', company: 1, personal: 0, total: 1 },
+            { month: '2026-12', label: 'Dec 26', company: 0, personal: 1, total: 1 },
+          ],
+        },
+      },
+    }),
+    platformDirectory: (...args: unknown[]) => mockOrgDirectory(...args),
+    details: (...args: unknown[]) => mockOrgDetails(...args),
+    create: vi.fn().mockResolvedValue({ data: { data: {} } }),
+    updateStatus: (...args: unknown[]) => mockOrgUpdateStatus(...args),
+    updateSubscription: vi.fn().mockResolvedValue({ data: { data: {} } }),
+  },
+  subscriptionService: {
+    listPlans: vi.fn().mockResolvedValue({
+      data: {
+        data: [
+          {
+            _id: 'plan-ent',
+            code: 'enterprise',
+            name: 'Business Enterprise',
+            workspaceType: 'business',
+            features: [],
+            enabledModules: [],
+            limits: { maxUsers: 500, maxEmployees: 2000, maxMonthlyTransactions: null, storageQuotaMb: 51200 },
+            rbacFeatures: { customRoles: true, auditLogs: true, multiStageApprovals: true, advancedReporting: true },
+            isDefault: false,
+            isActive: true,
+            sortOrder: 5,
+          },
+          {
+            _id: 'plan-ind',
+            code: 'individual_standard',
+            name: 'Individual Standard',
+            workspaceType: 'individual',
+            features: [],
+            enabledModules: [],
+            limits: { maxUsers: 1, maxEmployees: 0, maxMonthlyTransactions: 500, storageQuotaMb: 512 },
+            rbacFeatures: { customRoles: false, auditLogs: false, multiStageApprovals: false, advancedReporting: false },
+            isDefault: true,
+            isActive: true,
+            sortOrder: 1,
+          },
+        ],
+      },
+    }),
+    updateWorkspaceSubscription: vi.fn().mockResolvedValue({ data: { data: {} } }),
+    getCurrent: (...args: unknown[]) => mockGetCurrentSub(...args),
   },
   taxService: {
     summary: vi.fn().mockResolvedValue({
@@ -112,17 +419,24 @@ vi.mock('../context/ThemeContext', () => ({
 
 vi.mock('../context/AuthContext', () => ({
   useAuth: () => ({
-    user: { id: 'u1', name: 'Test User', email: 'test@fincore.dev', isSuperAdmin: false },
-    organizations: [],
-    activeOrganizationId: null,
-    activeOrganization: null,
+    user: { id: 'u1', name: 'Test User', email: 'test@fincore.dev', isSuperAdmin: mockIsSuperAdmin },
+    organizations: mockAuthOrgs,
+    activeOrganizationId: 'org-alpha',
+    activeOrganization: {
+      _id: 'org-alpha',
+      name: 'Alpha Fintech Corp',
+      slug: 'alpha-fintech-11',
+      workspaceType: mockActiveWorkspaceType,
+      status: 'active',
+      defaultCurrency: 'INR',
+    },
     activeWorkspaceType: mockActiveWorkspaceType,
     isAuthenticated: true,
     isLoading: false,
     access: {
-      isSuperAdmin: false,
+      isSuperAdmin: mockIsSuperAdmin,
       workspaceType: mockActiveWorkspaceType,
-      roleNames: [mockActiveWorkspaceType === 'personal' ? 'Individual Owner' : 'Employee'],
+      roleNames: [mockIsSuperAdmin ? 'Platform Super Admin' : mockActiveWorkspaceType === 'personal' ? 'Individual Owner' : 'Employee'],
       permissions: ['expenses:read', 'expenses:create', 'vendors:read', 'vendors:create', 'reports:read'],
     },
     switchOrganization: mockSwitchOrganization,
@@ -886,5 +1200,216 @@ describe('Enterprise UI Components', () => {
     await waitFor(() => {
       expect(screen.getByText('Welcome back')).toBeInTheDocument();
     });
+  });
+
+  it('renders Platform Organizations Console for Platform Super Admin with details privacy & safeguarded suspension, while isolating non-SuperAdmin', async () => {
+    mockIsSuperAdmin = true;
+    mockOrgUpdateStatus.mockClear();
+    const { unmount } = render(
+      <MemoryRouter>
+        <MotionConfig reducedMotion="always">
+          <OrganizationsPage />
+        </MotionConfig>
+      </MemoryRouter>
+    );
+    try {
+
+      expect(await screen.findByText('Platform Organizations Console')).toBeInTheDocument();
+      expect(screen.getByText('Subscription Plan Distribution')).toBeInTheDocument();
+      expect(screen.getAllByText('Alpha Fintech Corp').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText("Priya's Personal Finance").length).toBeGreaterThanOrEqual(1);
+
+      // Open Personal Workspace Details Drawer and verify privacy notice
+      const detailButtons = screen.getAllByRole('button', { name: /Details/i });
+      await act(async () => {
+        fireEvent.click(detailButtons[1]);
+      });
+      expect(
+        await screen.findByText(/Personal financial transactions remain strictly private/i)
+      ).toBeInTheDocument();
+
+      // Open safeguarded Suspend dialog for Alpha Fintech Corp
+      const suspendButtons = screen.getAllByRole('button', { name: /^Suspend$/i });
+      await act(async () => {
+        fireEvent.click(suspendButtons[0]);
+      });
+      expect(await screen.findByText('Confirm Workspace Suspension')).toBeInTheDocument();
+
+      const confirmBtn = screen.getByRole('button', { name: /Confirm Suspend/i });
+      expect(confirmBtn).toBeDisabled();
+
+      fireEvent.change(screen.getByPlaceholderText(/Non-payment review/i), {
+        target: { value: 'Compliance audit hold' },
+      });
+      fireEvent.change(screen.getByPlaceholderText('Alpha Fintech Corp'), {
+        target: { value: 'Alpha Fintech Corp' },
+      });
+      expect(confirmBtn).not.toBeDisabled();
+
+      await act(async () => {
+        fireEvent.click(confirmBtn);
+      });
+      expect(mockOrgUpdateStatus).toHaveBeenCalledWith('org-alpha', {
+        status: 'suspended',
+        reason: 'Compliance audit hold',
+        confirmName: 'Alpha Fintech Corp',
+      });
+    } finally {
+      mockIsSuperAdmin = false;
+      unmount();
+    }
+
+    // Non-SuperAdmin sees only active company profile, never platform controls
+    render(
+      <MemoryRouter>
+        <MotionConfig reducedMotion="always">
+          <OrganizationsPage />
+        </MotionConfig>
+      </MemoryRouter>
+    );
+    expect(await screen.findByText('Organization Profile')).toBeInTheDocument();
+    expect(screen.queryByText('Platform Organizations Console')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Create Organization/i })).toBeNull();
+  });
+
+  it('supports grouped WorkspaceSwitcher with redirect, Personal vs Company Dashboard views, and workspace-isolated Settings', async () => {
+    mockAuthOrgs = [
+      {
+        organization: {
+          _id: 'org-personal-1',
+          name: "Riya's Personal Finance",
+          slug: 'riya-personal',
+          workspaceType: 'personal',
+          status: 'active',
+          defaultCurrency: 'INR',
+        },
+        roles: [{ _id: 'r-ind', name: 'Individual Owner', slug: 'individual_owner' }],
+        isDefault: false,
+      },
+      {
+        organization: {
+          _id: 'org-alpha',
+          name: 'Alpha Fintech Corp',
+          slug: 'alpha-fintech-11',
+          workspaceType: 'company',
+          status: 'active',
+          defaultCurrency: 'INR',
+        },
+        roles: [{ _id: 'r-csa', name: 'Company Super Admin', slug: 'company_super_admin' }],
+        isDefault: true,
+      },
+    ];
+    mockSwitchOrganization.mockResolvedValue({
+      activeOrganizationId: 'org-personal-1',
+      activeWorkspaceType: 'personal',
+      organizations: mockAuthOrgs,
+      access: {
+        isSuperAdmin: false,
+        roleNames: ['Individual Owner'],
+        permissions: ['dashboard:read', 'expenses:read'],
+      },
+    });
+
+    try {
+      // 1. Grouped WorkspaceSwitcher in AppShell
+      const shell = render(
+        <MemoryRouter initialEntries={['/vendors']}>
+          <MotionConfig reducedMotion="always">
+            <AppShell />
+          </MotionConfig>
+        </MemoryRouter>
+      );
+      const switcherBtn = screen.getByRole('button', { name: /Switch workspace/i });
+      fireEvent.click(switcherBtn);
+      expect(await screen.findByText('Personal Workspace')).toBeInTheDocument();
+      expect(screen.getByText('Company Workspaces')).toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('option', { name: /Riya's Personal Finance/i }));
+      });
+      expect(mockSwitchOrganization).toHaveBeenCalledWith('org-personal-1');
+      shell.unmount();
+
+      // 2. Personal Dashboard view vs Company Dashboard preservation
+      mockActiveWorkspaceType = 'personal';
+      const pDash = render(
+        <MemoryRouter>
+          <MotionConfig reducedMotion="always">
+            <DashboardPage />
+          </MotionConfig>
+        </MemoryRouter>
+      );
+      expect(await screen.findByText('Personal Finance Workspace')).toBeInTheDocument();
+      expect(screen.getByText('Personal Income')).toBeInTheDocument();
+      expect(screen.getByText('Net Savings')).toBeInTheDocument();
+      expect(screen.getByText('Savings Rate')).toBeInTheDocument();
+      expect(screen.queryByText('Accounts Payable')).toBeNull();
+      pDash.unmount();
+
+      // 3. Settings hides company settings in Personal mode
+      const pSettings = render(
+        <MemoryRouter>
+          <MotionConfig reducedMotion="always">
+            <SettingsPage />
+          </MotionConfig>
+        </MemoryRouter>
+      );
+      expect(await screen.findByText('Individual Standard')).toBeInTheDocument();
+      expect(screen.queryByText('Organization Financial Settings')).toBeNull();
+      pSettings.unmount();
+
+      // 4. Company Dashboard remains preserved
+      mockActiveWorkspaceType = 'company';
+      const cDash = render(
+        <MemoryRouter>
+          <MotionConfig reducedMotion="always">
+            <DashboardPage />
+          </MotionConfig>
+        </MemoryRouter>
+      );
+      expect(await screen.findByText('Accounts Payable')).toBeInTheDocument();
+      expect(screen.getAllByText('Pending Approvals').length).toBeGreaterThanOrEqual(1);
+      cDash.unmount();
+
+      // 5. Workspace cache clearing & incompatible route redirect verification
+      localStorage.setItem('accessToken', 'keep-jwt-token');
+      localStorage.setItem('fincore.sidebar.collapsed', 'true');
+      localStorage.setItem('fincore.workspace.alpha', 'stale-alpha-data');
+      sessionStorage.setItem('fincore.cache.expenses', 'stale-expenses');
+      const realAuthCtx = await vi.importActual<typeof import('../context/AuthContext')>(
+        '../context/AuthContext'
+      );
+      realAuthCtx.clearWorkspaceSpecificCaches();
+
+      expect(localStorage.getItem('accessToken')).toBe('keep-jwt-token');
+      expect(localStorage.getItem('fincore.sidebar.collapsed')).toBe('true');
+      expect(localStorage.getItem('fincore.workspace.alpha')).toBeNull();
+      expect(sessionStorage.getItem('fincore.cache.expenses')).toBeNull();
+      localStorage.removeItem('accessToken');
+      localStorage.removeItem('fincore.sidebar.collapsed');
+
+      const redirectShell = render(
+        <MemoryRouter initialEntries={['/vendors']}>
+          <MotionConfig reducedMotion="always">
+            <Routes>
+              <Route element={<AppShell />}>
+                <Route path="/" element={<div>Redirected To Workspace Home</div>} />
+                <Route path="/vendors" element={<div>Company Vendors Page</div>} />
+              </Route>
+            </Routes>
+          </MotionConfig>
+        </MemoryRouter>
+      );
+      expect(screen.getByText('Company Vendors Page')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Switch workspace/i }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('option', { name: /Riya's Personal Finance/i }));
+      });
+      expect(await screen.findByText('Redirected To Workspace Home')).toBeInTheDocument();
+      redirectShell.unmount();
+    } finally {
+      mockAuthOrgs = [];
+      mockActiveWorkspaceType = 'company';
+    }
   });
 });

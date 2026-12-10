@@ -31,11 +31,14 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useToast } from '../../context/ToastContext';
 import { notificationService } from '../../api/services';
 import { formatDate } from '../../utils/format';
 import { dropdownVariants, EASE_OUT } from '../motion/MotionPrimitives';
 import { PageTransitionSkeleton } from '../ui/Loaders';
 import { QuickActionsPalette } from './QuickActionsPalette';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher';
+import { AuthSessionData } from '../../types';
 
 interface NavChild {
   to: string;
@@ -233,6 +236,31 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
+const ROUTE_PERMISSION_MAP: Array<{
+  prefix: string;
+  workspace?: 'company' | 'personal';
+  permission?: string | string[];
+}> = [
+  { prefix: '/vendors', workspace: 'company', permission: 'vendors:read' },
+  { prefix: '/employees', workspace: 'company', permission: 'employees:read' },
+  { prefix: '/payroll', workspace: 'company', permission: 'payroll:read' },
+  { prefix: '/invoices', workspace: 'company', permission: 'invoices:read' },
+  { prefix: '/payments', workspace: 'company', permission: 'payments:read' },
+  { prefix: '/accounting', workspace: 'company', permission: 'accounting:read' },
+  { prefix: '/approvals', workspace: 'company', permission: 'approvals:read' },
+  { prefix: '/users', workspace: 'company', permission: 'users:read' },
+  { prefix: '/roles', workspace: 'company', permission: 'roles:read' },
+  { prefix: '/organizations', workspace: 'company', permission: 'organizations:read' },
+  {
+    prefix: '/audit-logs',
+    workspace: 'company',
+    permission: ['audit.security.read', 'audit.login.read', 'audit.activity.read', 'audit:read'],
+  },
+  { prefix: '/budgets', permission: ['budgets:read', 'income:read'] },
+  { prefix: '/expenses', permission: 'expenses:read' },
+  { prefix: '/reports', permission: 'reports:read' },
+];
+
 const EXPANDED_STORAGE_KEY = 'fincore.sidebar.expanded';
 const COLLAPSED_STORAGE_KEY = 'fincore.sidebar.collapsed';
 
@@ -270,6 +298,7 @@ export const AppShell: React.FC = () => {
   const currentWorkspaceType =
     activeWorkspaceType || activeOrganization?.workspaceType || 'company';
   const { theme, toggleTheme } = useTheme();
+  const { showToast } = useToast();
   const reduced = useReducedMotion();
   const navigate = useNavigate();
   const location = useLocation();
@@ -456,6 +485,47 @@ export const AppShell: React.FC = () => {
   const handleMarkAllRead = async () => {
     await notificationService.markAllRead();
     loadNotifications();
+  };
+
+  const handleWorkspaceSwitch = async (orgId: string) => {
+    try {
+      const updated = (await switchOrganization(orgId)) as AuthSessionData | undefined;
+      setGlobalSearch('');
+      setShowNotifs(false);
+      setShowProfile(false);
+      setShowQuickPalette(false);
+
+      const nextWsType =
+        updated?.activeWorkspaceType ||
+        updated?.organizations.find((o) => o.organization._id === updated.activeOrganizationId)
+          ?.organization.workspaceType ||
+        'company';
+      const nextPerms = new Set(updated?.access?.permissions || []);
+      const isNextSuper = Boolean(updated?.access?.isSuperAdmin || user?.isSuperAdmin);
+
+      const matchedRule = ROUTE_PERMISSION_MAP.find((r) =>
+        location.pathname.startsWith(r.prefix)
+      );
+      const isIncompatible =
+        matchedRule &&
+        ((matchedRule.workspace && matchedRule.workspace !== nextWsType) ||
+          (!isNextSuper &&
+            matchedRule.permission &&
+            !(Array.isArray(matchedRule.permission)
+              ? matchedRule.permission.some((p) => nextPerms.has(p))
+              : nextPerms.has(matchedRule.permission))));
+
+      if (isIncompatible) {
+        navigate('/', { replace: true });
+      }
+      const switchedName =
+        updated?.organizations.find((o) => o.organization._id === updated.activeOrganizationId)
+          ?.organization.name || 'workspace';
+      showToast(`Switched to ${switchedName}`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to switch workspace', 'error');
+      throw err;
+    }
   };
 
   const toggleGroup = (group: NavGroup, isMobileDrawer: boolean) => {
@@ -774,22 +844,13 @@ export const AppShell: React.FC = () => {
               ))}
             </nav>
 
-            {organizations.length > 0 && (
-              <select
-                aria-label="Select Organization"
-                value={activeOrganizationId || ''}
-                onChange={(e) => switchOrganization(e.target.value)}
-                className="h-9 text-xs sm:text-sm font-medium bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200/90 dark:border-slate-700 rounded-xl px-3 max-w-[190px] truncate focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-              >
-                {organizations.map((item) => (
-                  <option key={item.organization._id} value={item.organization._id}>
-                    {item.organization.workspaceType === 'personal'
-                      ? `${item.organization.name} (Personal)`
-                      : item.organization.name}
-                  </option>
-                ))}
-              </select>
-            )}
+            <WorkspaceSwitcher
+              organizations={organizations}
+              activeOrganizationId={activeOrganizationId}
+              activeWorkspaceType={currentWorkspaceType}
+              isSuperAdmin={user?.isSuperAdmin}
+              onSwitch={handleWorkspaceSwitch}
+            />
 
             <form onSubmit={handleGlobalSearchSubmit} className="hidden md:flex relative flex-1 max-w-xs">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -972,9 +1033,11 @@ export const AppShell: React.FC = () => {
         </header>
 
         <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto">
-          <Suspense fallback={<PageTransitionSkeleton />}>
-            <Outlet />
-          </Suspense>
+          <div key={activeOrganizationId || currentWorkspaceType}>
+            <Suspense fallback={<PageTransitionSkeleton />}>
+              <Outlet />
+            </Suspense>
+          </div>
         </main>
       </div>
 

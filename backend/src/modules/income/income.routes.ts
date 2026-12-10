@@ -7,6 +7,7 @@ import {
   requirePermission,
   requireOrganization,
   requireWorkspaceType,
+  requireActiveSubscription,
 } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { sendSuccess, sendPaginated } from '../../utils/apiResponse';
@@ -17,7 +18,12 @@ import { recordAuditLog } from '../audit/audit.service';
 import { postIncomeJournal } from '../accounting/accounting.service';
 
 const router = Router();
-router.use(authenticate, requireOrganization, requireWorkspaceType(['company', 'personal']));
+router.use(
+  authenticate,
+  requireOrganization,
+  requireWorkspaceType(['company', 'personal']),
+  requireActiveSubscription
+);
 
 router.get(
   '/',
