@@ -23,7 +23,6 @@ import {
   ChevronDown,
   ChevronRight,
   PiggyBank,
-  BookOpen,
   PanelLeftClose,
   PanelLeftOpen,
   Command,
@@ -38,6 +37,7 @@ import { dropdownVariants, EASE_OUT } from '../motion/MotionPrimitives';
 import { PageTransitionSkeleton } from '../ui/Loaders';
 import { QuickActionsPalette } from './QuickActionsPalette';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
+import { UserAvatar } from '../ui/UserAvatar';
 import { AuthSessionData } from '../../types';
 
 interface NavChild {
@@ -70,10 +70,15 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Finance & Budgets',
     to: '/budgets',
     icon: PiggyBank,
-    permission: ['budgets:read', 'income:read'],
+    permission: ['budgets:read', 'income:read', 'accounting:read'],
     children: [
       { to: '/budgets', label: 'Budgets & Income', permission: ['budgets:read', 'income:read'] },
-      { to: '/accounting?tab=journals', label: 'Transactions & Journals', permission: 'accounting:read' },
+      {
+        to: '/accounting?tab=journals',
+        label: 'Transactions & Journals',
+        permission: 'accounting:read',
+        workspace: 'company',
+      },
     ],
   },
   {
@@ -82,13 +87,6 @@ const NAV_GROUPS: NavGroup[] = [
     to: '/expenses',
     icon: Receipt,
     permission: 'expenses:read',
-    children: [
-      { to: '/expenses', label: 'All Expenses', permission: 'expenses:read' },
-      { to: '/expenses?type=vendor', label: 'Vendor Expenses', permission: 'expenses:read', workspace: 'company' },
-      { to: '/expenses?type=employee', label: 'Employee Expenses', permission: 'expenses:read', workspace: 'company' },
-      { to: '/expenses?type=salary', label: 'Salary Expenses', permission: 'expenses:read', workspace: 'company' },
-      { to: '/expenses?action=new', label: 'Submit Expense', permission: 'expenses:create' },
-    ],
   },
   {
     id: 'vendors',
@@ -97,10 +95,6 @@ const NAV_GROUPS: NavGroup[] = [
     icon: Building2,
     permission: 'vendors:read',
     workspace: 'company',
-    children: [
-      { to: '/vendors', label: 'All Vendors', permission: 'vendors:read' },
-      { to: '/vendors?action=new', label: 'Add Vendor', permission: 'vendors:create' },
-    ],
   },
   {
     id: 'employees',
@@ -109,10 +103,6 @@ const NAV_GROUPS: NavGroup[] = [
     icon: Users,
     permission: 'employees:read',
     workspace: 'company',
-    children: [
-      { to: '/employees', label: 'All Employees', permission: 'employees:read' },
-      { to: '/employees?action=new', label: 'Add Employee', permission: 'employees:create' },
-    ],
   },
   {
     id: 'payroll',
@@ -129,10 +119,6 @@ const NAV_GROUPS: NavGroup[] = [
     icon: FileText,
     permission: 'invoices:read',
     workspace: 'company',
-    children: [
-      { to: '/invoices', label: 'All Invoices', permission: 'invoices:read' },
-      { to: '/invoices?action=new', label: 'Create Invoice', permission: 'invoices:create' },
-    ],
   },
   {
     id: 'payments',
@@ -141,26 +127,6 @@ const NAV_GROUPS: NavGroup[] = [
     icon: CreditCard,
     permission: 'payments:read',
     workspace: 'company',
-    children: [
-      { to: '/payments', label: 'All Payments', permission: 'payments:read' },
-      { to: '/payments?action=new', label: 'Record Payment', permission: 'payments:create' },
-    ],
-  },
-  {
-    id: 'accounting',
-    label: 'Accounting',
-    to: '/accounting',
-    icon: BookOpen,
-    permission: 'accounting:read',
-    workspace: 'company',
-    children: [
-      { to: '/accounting?tab=accounts', label: 'Chart of Accounts', permission: 'accounting:read' },
-      { to: '/accounting?tab=journals', label: 'Journal Entries', permission: 'accounting:read' },
-      { to: '/accounting?tab=ledger', label: 'General Ledger', permission: 'accounting:read' },
-      { to: '/accounting?tab=trial-balance', label: 'Trial Balance', permission: 'accounting:read' },
-      { to: '/accounting?tab=balance-sheet', label: 'Balance Sheet', permission: 'accounting:read' },
-      { to: '/accounting?tab=automation', label: 'Recurring Automation', permission: 'accounting:read' },
-    ],
   },
   {
     id: 'reports',
@@ -168,13 +134,6 @@ const NAV_GROUPS: NavGroup[] = [
     to: '/reports',
     icon: BarChart3,
     permission: 'reports:read',
-    children: [
-      { to: '/reports?report=profit-loss', label: 'Profit & Loss', permission: 'reports:read' },
-      { to: '/reports?report=expense-summary', label: 'Expense Summary', permission: 'reports:read' },
-      { to: '/reports?report=gst-summary', label: 'GST & Tax Report', permission: 'reports:read', workspace: 'company' },
-      { to: '/reports?report=salary-payroll', label: 'Payroll Report', permission: 'reports:read', workspace: 'company' },
-      { to: '/reports?report=budget-vs-actual', label: 'Budget vs Actual', permission: 'reports:read' },
-    ],
   },
   {
     id: 'approvals',
@@ -197,34 +156,21 @@ const NAV_GROUPS: NavGroup[] = [
       'audit.security.read',
       'audit.login.read',
       'audit.activity.read',
-      'audit.roles.read',
-      'audit.permissions.read',
       'audit:read',
     ],
     children: [
       { to: '/users', label: 'User Management', permission: 'users:read' },
-      { to: '/roles?tab=matrix', label: 'Roles & Permissions', permission: 'roles:read' },
-      { to: '/roles?tab=assignments', label: 'Role Assignments', permission: 'roles:manage' },
-      {
-        to: '/roles?tab=history',
-        label: 'Role & Perm History',
-        permission: ['audit.roles.read', 'audit.permissions.read'],
-      },
+      { to: '/roles', label: 'Roles & Permissions', permission: 'roles:read' },
       { to: '/organizations', label: 'Organizations', permission: 'organizations:read' },
       {
-        to: '/audit-logs?tab=logs',
-        label: 'Security Audit Logs',
-        permission: ['audit.security.read', 'audit:read'],
-      },
-      {
-        to: '/audit-logs?tab=login-history',
-        label: 'Login History',
-        permission: 'audit.login.read',
-      },
-      {
-        to: '/audit-logs?tab=user-activity',
-        label: 'User Activity',
-        permission: ['audit.activity.read', 'audit.security.read'],
+        to: '/audit-logs',
+        label: 'Audit & Security Logs',
+        permission: [
+          'audit.security.read',
+          'audit.login.read',
+          'audit.activity.read',
+          'audit:read',
+        ],
       },
     ],
   },
@@ -273,13 +219,13 @@ const ROUTE_TITLES: Record<string, string> = {
   '/payroll': 'Payroll',
   '/invoices': 'Invoices',
   '/payments': 'Payments',
-  '/accounting': 'Accounting',
+  '/accounting': 'Transactions & Journals',
   '/reports': 'Reports',
   '/approvals': 'Approvals',
   '/users': 'User Management',
   '/roles': 'Roles & Permissions',
   '/organizations': 'Organizations',
-  '/audit-logs': 'Audit & Security History',
+  '/audit-logs': 'Audit & Security Logs',
   '/settings': 'Profile & Settings',
 };
 
@@ -326,9 +272,9 @@ export const AppShell: React.FC = () => {
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() => {
     try {
       const saved = localStorage.getItem(EXPANDED_STORAGE_KEY);
-      return saved ? JSON.parse(saved) : { expenses: true, administration: true };
+      return saved ? JSON.parse(saved) : { finance: true, administration: true };
     } catch {
-      return { expenses: true, administration: true };
+      return { finance: true, administration: true };
     }
   });
 
@@ -401,6 +347,13 @@ export const AppShell: React.FC = () => {
           (!c.permission || hasPermission(c.permission))
       );
       if (permittedChildren.length === 0) return null;
+      if (permittedChildren.length === 1) {
+        return {
+          ...g,
+          to: permittedChildren[0].to,
+          children: undefined,
+        };
+      }
       return { ...g, children: permittedChildren };
     }).filter((g): g is NavGroup => g !== null);
   }, [hasPermission, currentWorkspaceType]);
@@ -408,8 +361,11 @@ export const AppShell: React.FC = () => {
   const isChildActive = (to: string) => {
     const [path, query] = to.split('?');
     if (location.pathname !== path) return false;
+    if (path === '/accounting' || path === '/roles' || path === '/audit-logs') {
+      return true;
+    }
     if (!query) {
-      return !location.search;
+      return true;
     }
     const targetParams = new URLSearchParams(query);
     const currentParams = new URLSearchParams(location.search);
@@ -728,13 +684,20 @@ export const AppShell: React.FC = () => {
         {/* Bottom Identity Pill */}
         {showFullBrand && (
           <div className="p-3 border-t border-slate-200/80 dark:border-slate-800 shrink-0">
-            <div className="px-3 py-2.5 rounded-xl bg-white dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 shadow-xs">
-              <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                {user?.name}
-              </p>
-              <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 truncate">
-                {roleLabel}
-              </p>
+            <div className="px-3 py-2.5 rounded-xl bg-white dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 shadow-xs flex items-center gap-2.5">
+              <UserAvatar
+                name={user?.name}
+                src={user?.profileImageUrl || user?.avatarUrl}
+                size="sm"
+              />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                  {user?.name}
+                </p>
+                <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 truncate">
+                  {roleLabel}
+                </p>
+              </div>
             </div>
           </div>
         )}
@@ -979,9 +942,11 @@ export const AppShell: React.FC = () => {
                 }}
                 className="flex items-center gap-2 pl-2 pr-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
               >
-                <div className="w-7 h-7 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center">
-                  {user?.name?.charAt(0).toUpperCase() || 'U'}
-                </div>
+                <UserAvatar
+                  name={user?.name}
+                  src={user?.profileImageUrl || user?.avatarUrl}
+                  size="sm"
+                />
                 <div className="hidden sm:block text-left">
                   <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 leading-tight">
                     {user?.name}
@@ -997,11 +962,18 @@ export const AppShell: React.FC = () => {
                     initial="initial"
                     animate="animate"
                     exit="exit"
-                    className="absolute right-0 mt-2 w-56 bg-white dark:bg-slate-900 rounded-xl shadow-xl border border-slate-200 dark:border-slate-800 py-1.5 z-50 text-xs font-medium"
+                    className="absolute right-0 mt-2 w-60 bg-white dark:bg-slate-900 rounded-xl shadow-xl border border-slate-200 dark:border-slate-800 py-1.5 z-50 text-xs font-medium"
                   >
-                    <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800">
-                      <p className="font-semibold text-slate-900 dark:text-white truncate">{user?.email}</p>
-                      <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5">{roleLabel}</p>
+                    <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2.5">
+                      <UserAvatar
+                        name={user?.name}
+                        src={user?.profileImageUrl || user?.avatarUrl}
+                        size="sm"
+                      />
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 dark:text-white truncate">{user?.email}</p>
+                        <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5 truncate">{roleLabel}</p>
+                      </div>
                     </div>
                     <button
                       type="button"

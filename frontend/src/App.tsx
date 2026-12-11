@@ -1,13 +1,14 @@
 import React, { lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Outlet, useLocation, useOutlet } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
 import { AppShell } from './components/layout/AppShell';
 import { AuthLayoutShell } from './components/auth/AuthSplitLayout';
 import { ProtectedRoute, GuestRoute } from './components/layout/ProtectedRoute';
-import { DashboardSkeleton } from './components/ui/Loaders';
+import { PublicLayout } from './components/public/PublicLayout';
+import { AppBootLoader, DashboardSkeleton } from './components/ui/Loaders';
 import { AppErrorBoundary, NotFoundPage } from './components/ui/ErrorPages';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
@@ -68,6 +69,49 @@ const OrganizationsPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
+const HomePage = lazy(() =>
+  import('./pages/public/HomePage').then((m) => ({ default: m.HomePage }))
+);
+const FeaturesPage = lazy(() =>
+  import('./pages/public/FeaturesPage').then((m) => ({ default: m.FeaturesPage }))
+);
+const PricingPage = lazy(() =>
+  import('./pages/public/PricingPage').then((m) => ({ default: m.PricingPage }))
+);
+const AboutPage = lazy(() =>
+  import('./pages/public/AboutPage').then((m) => ({ default: m.AboutPage }))
+);
+const ContactPage = lazy(() =>
+  import('./pages/public/ContactPage').then((m) => ({ default: m.ContactPage }))
+);
+const PrivacyPolicyPage = lazy(() =>
+  import('./pages/public/LegalPages').then((m) => ({ default: m.PrivacyPolicyPage }))
+);
+const TermsOfServicePage = lazy(() =>
+  import('./pages/public/LegalPages').then((m) => ({ default: m.TermsOfServicePage }))
+);
+
+const ConditionalPublicShell: React.FC = () => {
+  const { isAuthenticated, isLoading } = useAuth();
+  const location = useLocation();
+  const outlet = useOutlet();
+
+  if (location.pathname === '/' && (isLoading || isAuthenticated)) {
+    return outlet;
+  }
+  return <PublicLayout>{outlet}</PublicLayout>;
+};
+
+const RootHomeEntry: React.FC = () => {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return <AppBootLoader />;
+  }
+  if (!isAuthenticated) {
+    return <HomePage />;
+  }
+  return <Outlet />;
+};
 
 export const App: React.FC = () => {
   return (
@@ -124,11 +168,27 @@ export const App: React.FC = () => {
                 </Route>
                 <Route path="/auth-success" element={<AuthSuccessPage />} />
 
+                {/* Public Website Routes & Root Entry (shared PublicLayout for smooth transitions) */}
+                <Route element={<ConditionalPublicShell />}>
+                  <Route path="/" element={<RootHomeEntry />}>
+                    <Route element={<ProtectedRoute />}>
+                      <Route element={<AppShell />}>
+                        <Route element={<ProtectedRoute permission="dashboard:read" />}>
+                          <Route index element={<DashboardPage />} />
+                        </Route>
+                      </Route>
+                    </Route>
+                  </Route>
+                  <Route path="/features" element={<FeaturesPage />} />
+                  <Route path="/pricing" element={<PricingPage />} />
+                  <Route path="/about" element={<AboutPage />} />
+                  <Route path="/contact" element={<ContactPage />} />
+                  <Route path="/privacy" element={<PrivacyPolicyPage />} />
+                  <Route path="/terms" element={<TermsOfServicePage />} />
+                </Route>
+
                 <Route element={<ProtectedRoute />}>
                   <Route element={<AppShell />}>
-                    <Route element={<ProtectedRoute permission="dashboard:read" />}>
-                      <Route index element={<DashboardPage />} />
-                    </Route>
                     <Route element={<ProtectedRoute permission="expenses:read" />}>
                       <Route path="expenses" element={<ExpensesPage />} />
                     </Route>

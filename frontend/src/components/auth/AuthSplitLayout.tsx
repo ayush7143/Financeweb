@@ -271,6 +271,24 @@ export const AuthLayoutShell: React.FC = () => {
         <AuthHeroPanel subtitle={subtitle} />
 
         <div className="lg:col-span-6 xl:col-span-5 flex flex-col items-center justify-center p-6 sm:p-10 bg-slate-950 relative overflow-y-auto">
+          <div className="w-full max-w-md flex items-center justify-between text-xs text-slate-400 mb-4">
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1.5 font-medium text-slate-300 hover:text-white transition-colors"
+            >
+              <span aria-hidden="true">←</span>
+              <span>Back to Home</span>
+            </Link>
+            <div className="flex items-center gap-3">
+              <Link to="/features" className="hover:text-white transition-colors">
+                Features
+              </Link>
+              <Link to="/pricing" className="hover:text-white transition-colors">
+                Pricing
+              </Link>
+            </div>
+          </div>
+
           <div className="lg:hidden flex items-center gap-2.5 mb-6">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-700 text-white flex items-center justify-center font-bold text-sm shadow-md shadow-emerald-600/20">
               FC

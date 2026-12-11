@@ -570,3 +570,126 @@ export async function deactivateSubscriptionPlanSafely(params: {
     replacementPlanCode: replacement?.code || null,
   };
 }
+
+export interface PublicPlanPricingSummary {
+  isConfigured: boolean;
+  isFree: boolean;
+  currency: string | null;
+  price: number | null;
+  monthlyPrice: number | null;
+  yearlyPrice: number | null;
+  billingPeriod: 'monthly' | 'yearly' | null;
+}
+
+export interface PublicSubscriptionPlanSummary {
+  id: string;
+  code: string;
+  name: string;
+  workspaceType: PlanWorkspaceType;
+  description: string;
+  features: string[];
+  enabledModules: string[];
+  limits: SubscriptionLimitsShape;
+  rbacFeatures: {
+    customRoles: boolean;
+    auditLogs: boolean;
+    multiStageApprovals: boolean;
+    advancedReporting: boolean;
+  };
+  isDefault: boolean;
+  recommended: boolean;
+  sortOrder: number;
+  pricing: PublicPlanPricingSummary;
+}
+
+function toOptionalNonNegativeNumber(val: unknown): number | null {
+  if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+    return val;
+  }
+  return null;
+}
+
+function extractPublicPricing(metadata?: Record<string, unknown> | null): PublicPlanPricingSummary {
+  const meta = metadata && typeof metadata === 'object' ? metadata : {};
+  const monthlyPrice = toOptionalNonNegativeNumber(meta.monthlyPrice);
+  const yearlyPrice = toOptionalNonNegativeNumber(meta.yearlyPrice);
+  const price = toOptionalNonNegativeNumber(meta.price) ?? monthlyPrice ?? yearlyPrice;
+  const currency =
+    typeof meta.currency === 'string' && meta.currency.trim()
+      ? meta.currency.trim().toUpperCase().slice(0, 6)
+      : null;
+  const billingPeriod =
+    meta.billingPeriod === 'monthly' || meta.billingPeriod === 'yearly'
+      ? meta.billingPeriod
+      : monthlyPrice !== null
+        ? 'monthly'
+        : yearlyPrice !== null
+          ? 'yearly'
+          : null;
+  const isFree =
+    meta.isFree === true ||
+    price === 0 ||
+    (monthlyPrice === 0 && (yearlyPrice === null || yearlyPrice === 0));
+  const isConfigured = isFree || price !== null || monthlyPrice !== null || yearlyPrice !== null;
+
+  return {
+    isConfigured,
+    isFree,
+    currency,
+    price,
+    monthlyPrice,
+    yearlyPrice,
+    billingPeriod,
+  };
+}
+
+/**
+ * Returns sanitized, read-only public subscription plan catalog entries.
+ * Never returns inactive plans, internal metadata keys, or tenant/billing records.
+ */
+export async function listPublicSubscriptionPlans(
+  workspaceType?: PlanWorkspaceType
+): Promise<PublicSubscriptionPlanSummary[]> {
+  const filter: Record<string, unknown> = { isActive: true };
+  if (workspaceType === 'individual' || workspaceType === 'business') {
+    filter.workspaceType = workspaceType;
+  }
+
+  const docs = await SubscriptionPlan.find(filter)
+    .sort({ workspaceType: 1, sortOrder: 1, name: 1 })
+    .lean();
+
+  return docs.map((doc) => {
+    const meta = (doc.metadata && typeof doc.metadata === 'object'
+      ? doc.metadata
+      : {}) as Record<string, unknown>;
+    return {
+      id: String(doc._id),
+      code: doc.code,
+      name: doc.name,
+      workspaceType: doc.workspaceType,
+      description: doc.description || '',
+      features: Array.isArray(doc.features) ? doc.features : [],
+      enabledModules: Array.isArray(doc.enabledModules) ? doc.enabledModules : [],
+      limits: {
+        maxUsers: doc.limits?.maxUsers ?? 1,
+        maxEmployees: doc.limits?.maxEmployees ?? 0,
+        maxMonthlyTransactions:
+          doc.limits?.maxMonthlyTransactions !== undefined
+            ? doc.limits.maxMonthlyTransactions
+            : null,
+        storageQuotaMb: doc.limits?.storageQuotaMb ?? 512,
+      },
+      rbacFeatures: {
+        customRoles: Boolean(doc.rbacFeatures?.customRoles),
+        auditLogs: Boolean(doc.rbacFeatures?.auditLogs),
+        multiStageApprovals: Boolean(doc.rbacFeatures?.multiStageApprovals),
+        advancedReporting: Boolean(doc.rbacFeatures?.advancedReporting),
+      },
+      isDefault: Boolean(doc.isDefault),
+      recommended: meta.recommended === true,
+      sortOrder: typeof doc.sortOrder === 'number' ? doc.sortOrder : 0,
+      pricing: extractPublicPricing(meta),
+    };
+  });
+}

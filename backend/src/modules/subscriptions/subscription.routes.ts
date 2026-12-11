@@ -15,10 +15,24 @@ import {
   applyOrganizationSubscriptionUpdate,
   deactivateSubscriptionPlanSafely,
   getWorkspaceUsageSummary,
+  listPublicSubscriptionPlans,
   resolveWorkspaceSubscription,
 } from './subscription.service';
 
 const router = Router();
+
+// Minimal read-only public catalog endpoint (active plans & non-sensitive metadata only)
+router.get(
+  '/public/plans',
+  asyncHandler(async (req: Request, res: Response) => {
+    const rawType = req.query.workspaceType;
+    const workspaceType =
+      rawType === 'individual' || rawType === 'business' ? rawType : undefined;
+    const plans = await listPublicSubscriptionPlans(workspaceType);
+    sendSuccess(res, plans);
+  })
+);
+
 router.use(authenticate);
 
 const planLimitsSchema = z.object({

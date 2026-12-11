@@ -15,6 +15,8 @@ import {
   Vendor,
 } from '../../models';
 import { authenticate, asyncHandler, requirePermission, requireSuperAdmin } from '../../middleware/auth';
+import { uploadBrandImageMemory } from '../../middleware/upload';
+import { removeOwnerImageAssets, saveOwnerImageAsset } from '../media/media.service';
 import { validate } from '../../middleware/validate';
 import { sendPaginated, sendSuccess } from '../../utils/apiResponse';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
@@ -585,6 +587,7 @@ router.get(
         slug: org.slug,
         workspaceType: org.workspaceType || 'company',
         status: org.status,
+        logoUrl: isPersonal ? undefined : org.logoUrl,
         email: org.email,
         contactPerson: isPersonal ? undefined : org.contactPerson,
         phone: isPersonal ? undefined : org.phone,
@@ -626,6 +629,92 @@ router.get(
     ) {
       throw new ForbiddenError('Personal workspace is private to its owner');
     }
+    sendSuccess(res, org);
+  })
+);
+
+router.post(
+  '/:id/logo',
+  requirePermission(['organizations:update', 'organizations:manage', 'settings:manage']),
+  uploadBrandImageMemory.single('logo'),
+  asyncHandler(async (req: Request, res: Response) => {
+    if (!req.file) {
+      throw new BadRequestError('Company logo image file is required');
+    }
+    if (!req.auth!.isSuperAdmin && req.auth!.organizationId !== req.params.id) {
+      throw new ForbiddenError('Cannot modify another organization logo');
+    }
+    const org = await Organization.findById(req.params.id);
+    if (!org) throw new NotFoundError('Organization not found');
+    if (org.workspaceType === 'personal') {
+      throw new ForbiddenError('Personal workspaces do not support company logos');
+    }
+
+    const prevLogo = org.logoUrl || null;
+    const { url, asset } = await saveOwnerImageAsset({
+      ownerType: 'organization',
+      ownerId: org._id,
+      file: req.file,
+      uploadedBy: req.auth!.userId,
+    });
+
+    org.logoUrl = url;
+    await org.save();
+
+    await recordAuditLog({
+      organizationId: org._id,
+      userId: req.auth!.userId,
+      userEmail: req.auth!.email,
+      action: 'organization_logo_updated',
+      module: 'organizations',
+      recordId: org._id.toString(),
+      recordRef: org.name,
+      previousValues: { logoUrl: prevLogo },
+      newValues: {
+        logoUrl: url,
+        mimeType: asset.mimeType,
+        width: asset.width,
+        height: asset.height,
+        sizeBytes: asset.sizeBytes,
+      },
+      req,
+    });
+
+    sendSuccess(res, org);
+  })
+);
+
+router.delete(
+  '/:id/logo',
+  requirePermission(['organizations:update', 'organizations:manage', 'settings:manage']),
+  asyncHandler(async (req: Request, res: Response) => {
+    if (!req.auth!.isSuperAdmin && req.auth!.organizationId !== req.params.id) {
+      throw new ForbiddenError('Cannot modify another organization logo');
+    }
+    const org = await Organization.findById(req.params.id);
+    if (!org) throw new NotFoundError('Organization not found');
+    if (org.workspaceType === 'personal') {
+      throw new ForbiddenError('Personal workspaces do not support company logos');
+    }
+
+    const prevLogo = org.logoUrl || null;
+    await removeOwnerImageAssets('organization', org._id);
+    org.logoUrl = undefined;
+    await org.save();
+
+    await recordAuditLog({
+      organizationId: org._id,
+      userId: req.auth!.userId,
+      userEmail: req.auth!.email,
+      action: 'organization_logo_removed',
+      module: 'organizations',
+      recordId: org._id.toString(),
+      recordRef: org.name,
+      previousValues: { logoUrl: prevLogo },
+      newValues: { logoUrl: null },
+      req,
+    });
+
     sendSuccess(res, org);
   })
 );
@@ -680,6 +769,92 @@ router.put(
   })
 );
 
+router.post(
+  '/:id/logo',
+  requirePermission(['organizations:update', 'organizations:manage', 'settings:manage']),
+  uploadBrandImageMemory.single('logo'),
+  asyncHandler(async (req: Request, res: Response) => {
+    if (!req.file) {
+      throw new BadRequestError('Company logo image file is required');
+    }
+    if (!req.auth!.isSuperAdmin && req.auth!.organizationId !== req.params.id) {
+      throw new ForbiddenError('Cannot modify another organization logo');
+    }
+    const org = await Organization.findById(req.params.id);
+    if (!org) throw new NotFoundError('Organization not found');
+    if (org.workspaceType === 'personal') {
+      throw new ForbiddenError('Personal workspaces do not support company logos');
+    }
+
+    const prevLogo = org.logoUrl || null;
+    const { url, asset } = await saveOwnerImageAsset({
+      ownerType: 'organization',
+      ownerId: org._id,
+      file: req.file,
+      uploadedBy: req.auth!.userId,
+    });
+
+    org.logoUrl = url;
+    await org.save();
+
+    await recordAuditLog({
+      organizationId: org._id,
+      userId: req.auth!.userId,
+      userEmail: req.auth!.email,
+      action: 'organization_logo_updated',
+      module: 'organizations',
+      recordId: org._id.toString(),
+      recordRef: org.name,
+      previousValues: { logoUrl: prevLogo },
+      newValues: {
+        logoUrl: url,
+        mimeType: asset.mimeType,
+        width: asset.width,
+        height: asset.height,
+        sizeBytes: asset.sizeBytes,
+      },
+      req,
+    });
+
+    sendSuccess(res, org);
+  })
+);
+
+router.delete(
+  '/:id/logo',
+  requirePermission(['organizations:update', 'organizations:manage', 'settings:manage']),
+  asyncHandler(async (req: Request, res: Response) => {
+    if (!req.auth!.isSuperAdmin && req.auth!.organizationId !== req.params.id) {
+      throw new ForbiddenError('Cannot modify another organization logo');
+    }
+    const org = await Organization.findById(req.params.id);
+    if (!org) throw new NotFoundError('Organization not found');
+    if (org.workspaceType === 'personal') {
+      throw new ForbiddenError('Personal workspaces do not support company logos');
+    }
+
+    const prevLogo = org.logoUrl || null;
+    await removeOwnerImageAssets('organization', org._id);
+    org.logoUrl = undefined;
+    await org.save();
+
+    await recordAuditLog({
+      organizationId: org._id,
+      userId: req.auth!.userId,
+      userEmail: req.auth!.email,
+      action: 'organization_logo_removed',
+      module: 'organizations',
+      recordId: org._id.toString(),
+      recordRef: org.name,
+      previousValues: { logoUrl: prevLogo },
+      newValues: { logoUrl: null },
+      req,
+    });
+
+    sendSuccess(res, org);
+  })
+);
+
 const updateStatusSchema = z.object({
   status: z.enum(['active', 'suspended']),
   reason: z
@@ -725,6 +900,92 @@ router.patch(
         workspaceType: org.workspaceType,
         reason: req.body.reason,
       },
+      req,
+    });
+
+    sendSuccess(res, org);
+  })
+);
+
+router.post(
+  '/:id/logo',
+  requirePermission(['organizations:update', 'organizations:manage', 'settings:manage']),
+  uploadBrandImageMemory.single('logo'),
+  asyncHandler(async (req: Request, res: Response) => {
+    if (!req.file) {
+      throw new BadRequestError('Company logo image file is required');
+    }
+    if (!req.auth!.isSuperAdmin && req.auth!.organizationId !== req.params.id) {
+      throw new ForbiddenError('Cannot modify another organization logo');
+    }
+    const org = await Organization.findById(req.params.id);
+    if (!org) throw new NotFoundError('Organization not found');
+    if (org.workspaceType === 'personal') {
+      throw new ForbiddenError('Personal workspaces do not support company logos');
+    }
+
+    const prevLogo = org.logoUrl || null;
+    const { url, asset } = await saveOwnerImageAsset({
+      ownerType: 'organization',
+      ownerId: org._id,
+      file: req.file,
+      uploadedBy: req.auth!.userId,
+    });
+
+    org.logoUrl = url;
+    await org.save();
+
+    await recordAuditLog({
+      organizationId: org._id,
+      userId: req.auth!.userId,
+      userEmail: req.auth!.email,
+      action: 'organization_logo_updated',
+      module: 'organizations',
+      recordId: org._id.toString(),
+      recordRef: org.name,
+      previousValues: { logoUrl: prevLogo },
+      newValues: {
+        logoUrl: url,
+        mimeType: asset.mimeType,
+        width: asset.width,
+        height: asset.height,
+        sizeBytes: asset.sizeBytes,
+      },
+      req,
+    });
+
+    sendSuccess(res, org);
+  })
+);
+
+router.delete(
+  '/:id/logo',
+  requirePermission(['organizations:update', 'organizations:manage', 'settings:manage']),
+  asyncHandler(async (req: Request, res: Response) => {
+    if (!req.auth!.isSuperAdmin && req.auth!.organizationId !== req.params.id) {
+      throw new ForbiddenError('Cannot modify another organization logo');
+    }
+    const org = await Organization.findById(req.params.id);
+    if (!org) throw new NotFoundError('Organization not found');
+    if (org.workspaceType === 'personal') {
+      throw new ForbiddenError('Personal workspaces do not support company logos');
+    }
+
+    const prevLogo = org.logoUrl || null;
+    await removeOwnerImageAssets('organization', org._id);
+    org.logoUrl = undefined;
+    await org.save();
+
+    await recordAuditLog({
+      organizationId: org._id,
+      userId: req.auth!.userId,
+      userEmail: req.auth!.email,
+      action: 'organization_logo_removed',
+      module: 'organizations',
+      recordId: org._id.toString(),
+      recordRef: org.name,
+      previousValues: { logoUrl: prevLogo },
+      newValues: { logoUrl: null },
       req,
     });
 

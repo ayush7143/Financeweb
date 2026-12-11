@@ -6,6 +6,7 @@ import {
   setActiveOrganizationHeader,
   extractErrorMessage,
 } from '../api/client';
+import { saveRememberedAccount } from '../utils/rememberedAccounts';
 import {
   AuthSessionData,
   EffectiveAccess,
@@ -119,7 +120,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (email: string, password: string, rememberMe = false) => {
     try {
       const resp = await authService.login({ email, password });
-      applySession(resp.data.data as AuthSessionData, rememberMe);
+      const data = resp.data.data as AuthSessionData;
+      applySession(data, rememberMe);
+      if (rememberMe && data?.user?.email) {
+        saveRememberedAccount({
+          email: data.user.email,
+          name: data.user.name,
+          profileImageUrl: data.user.profileImageUrl || data.user.avatarUrl,
+          accountType: data.user.primaryAccountType,
+        });
+      }
     } catch (err) {
       throw new Error(extractErrorMessage(err, 'Invalid credentials'));
     }
@@ -149,7 +159,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   ): Promise<AuthSessionData | null> => {
     setAuthToken(token, true);
     if (refreshToken) setRefreshToken(refreshToken, true);
-    return refreshProfile();
+    const profile = await refreshProfile();
+    if (profile?.user?.email) {
+      saveRememberedAccount({
+        email: profile.user.email,
+        name: profile.user.name,
+        profileImageUrl: profile.user.profileImageUrl || profile.user.avatarUrl,
+        accountType: profile.user.primaryAccountType,
+      });
+    }
+    return profile;
   };
 
   const logout = async () => {

@@ -38,6 +38,7 @@ import aiRoutes from './modules/ai/ai.routes';
 import accountingRoutes from './modules/accounting/accounting.routes';
 import automationRoutes from './modules/automation/automation.routes';
 import subscriptionRoutes from './modules/subscriptions/subscription.routes';
+import mediaRoutes from './modules/media/media.routes';
 import mongoose from 'mongoose';
 import { ForbiddenError } from './utils/errors';
 
@@ -205,6 +206,7 @@ export function createApp() {
   app.use('/api/v1/accounting', accountingRoutes);
   app.use('/api/v1/automation', automationRoutes);
   app.use('/api/v1/subscriptions', subscriptionRoutes);
+  app.use('/api/v1/media', mediaRoutes);
 
   app.use((_req, _res, next) => {
     next(new NotFoundError('API endpoint not found'));

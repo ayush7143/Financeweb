@@ -36,6 +36,7 @@ export interface UserSummary {
   status: 'active' | 'suspended' | 'invited';
   phoneNumber?: string;
   avatarUrl?: string;
+  profileImageUrl?: string;
   authProvider?: 'local' | 'google';
   lastLoginAt?: string;
   mustChangePassword?: boolean;
@@ -53,6 +54,7 @@ export interface OrganizationSummary {
   planId?: string | null;
   status: 'active' | 'suspended';
   defaultCurrency: string;
+  logoUrl?: string;
   gstin?: string;
   pan?: string;
   stateCode?: string;
@@ -79,6 +81,37 @@ export interface SubscriptionLimits {
   maxEmployees: number;
   maxMonthlyTransactions: number | null;
   storageQuotaMb: number;
+}
+
+export interface PublicPlanPricingSummary {
+  isConfigured: boolean;
+  isFree: boolean;
+  currency: string | null;
+  price: number | null;
+  monthlyPrice: number | null;
+  yearlyPrice: number | null;
+  billingPeriod: 'monthly' | 'yearly' | null;
+}
+
+export interface PublicSubscriptionPlanSummary {
+  id: string;
+  code: string;
+  name: string;
+  workspaceType: AccountType;
+  description: string;
+  features: string[];
+  enabledModules: string[];
+  limits: SubscriptionLimits;
+  rbacFeatures: {
+    customRoles: boolean;
+    auditLogs: boolean;
+    multiStageApprovals: boolean;
+    advancedReporting: boolean;
+  };
+  isDefault: boolean;
+  recommended: boolean;
+  sortOrder: number;
+  pricing: PublicPlanPricingSummary;
 }
 
 export interface SubscriptionPlanSummary {
@@ -180,6 +213,7 @@ export interface PlatformDirectoryItem {
   workspaceType: WorkspaceType;
   status: 'active' | 'suspended';
   defaultCurrency: string;
+  logoUrl?: string;
   gstin?: string;
   businessType?: string;
   createdAt?: string;

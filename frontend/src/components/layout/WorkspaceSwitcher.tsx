@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Building2, Check, ChevronDown, Loader2, User } from 'lucide-react';
+import { Check, ChevronDown, Loader2 } from 'lucide-react';
 import { AuthSessionData, WorkspaceType } from '../../types';
 import { dropdownVariants } from '../motion/MotionPrimitives';
 import { StatusBadge } from '../ui/StatusBadge';
+import { OrganizationLogo } from '../ui/UserAvatar';
 
 interface WorkspaceSwitcherProps {
   organizations: AuthSessionData['organizations'];
@@ -117,19 +118,12 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
                 } disabled:opacity-60`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                      type === 'personal'
-                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300'
-                        : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-300'
-                    }`}
-                  >
-                    {type === 'personal' ? (
-                      <User className="w-3.5 h-3.5" />
-                    ) : (
-                      <Building2 className="w-3.5 h-3.5" />
-                    )}
-                  </div>
+                  <OrganizationLogo
+                    name={org.name}
+                    src={org.logoUrl}
+                    workspaceType={type}
+                    size="sm"
+                  />
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <p className="text-xs font-semibold truncate">{org.name}</p>
@@ -165,19 +159,12 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
         onClick={() => setOpen((s) => !s)}
         className="flex items-center gap-2 h-9 px-2.5 sm:px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 hover:border-emerald-400/70 transition-colors max-w-[205px] sm:max-w-[250px] text-left"
       >
-        <div
-          className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
-            activeWorkspaceType === 'personal'
-              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300'
-              : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/80 dark:text-indigo-300'
-          }`}
-        >
-          {activeWorkspaceType === 'personal' ? (
-            <User className="w-3.5 h-3.5" />
-          ) : (
-            <Building2 className="w-3.5 h-3.5" />
-          )}
-        </div>
+        <OrganizationLogo
+          name={activeName}
+          src={activeEntry?.organization.logoUrl}
+          workspaceType={activeWorkspaceType}
+          size="xs"
+        />
         <div className="min-w-0 flex-1">
           <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate leading-tight">
             {activeName}

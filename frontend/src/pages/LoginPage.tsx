@@ -1,16 +1,37 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
+import {
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Lock,
+  Mail,
+  ShieldCheck,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { API_BASE_URL } from '../api/client';
 import { authService } from '../api/services';
 import { AuthSplitLayout } from '../components/auth/AuthSplitLayout';
+import { AnimatedAuthInput } from '../components/auth/AnimatedAuthInput';
+import { AccountSelector } from '../components/auth/AccountSelector';
 import { SubmitButton } from '../components/ui/FormControls';
 import { HoverSlideLink } from '../components/motion/MotionPrimitives';
+import {
+  getRememberedAccounts,
+  isRememberedAccountsEnabled,
+  RememberedAccount,
+  removeRememberedAccount,
+  setRememberedAccountsEnabled,
+} from '../utils/rememberedAccounts';
 
-const DEMO_ACCOUNTS = [
+const ENABLE_DEV_QUICK_FILL =
+  import.meta.env.DEV &&
+  !import.meta.env.PROD &&
+  import.meta.env.VITE_ENABLE_DEV_QUICK_FILL === 'true';
+
+const DEV_QUICK_FILL_ACCOUNTS = [
   { label: 'Super Admin', email: 'superadmin@fincore.dev' },
   { label: 'Admin', email: 'admin@fincore.dev' },
   { label: 'Finance Mgr', email: 'finance@fincore.dev' },
@@ -23,8 +44,19 @@ const DEMO_ACCOUNTS = [
 export const LoginPage: React.FC = () => {
   const { login } = useAuth();
   const { showToast } = useToast();
+  const reduced = useReducedMotion();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+
+  const emailInputRef = useRef<HTMLInputElement>(null);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
+
+  const [rememberedAccounts, setRememberedAccounts] = useState<RememberedAccount[]>(() =>
+    getRememberedAccounts()
+  );
+  const [accountMemoryEnabled, setAccountMemoryEnabled] = useState<boolean>(() =>
+    isRememberedAccountsEnabled()
+  );
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -33,6 +65,7 @@ export const LoginPage: React.FC = () => {
   const [googleEnabled, setGoogleEnabled] = useState(true);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [signedInSuccess, setSignedInSuccess] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -51,23 +84,60 @@ export const LoginPage: React.FC = () => {
   }, [searchParams, setSearchParams]);
 
   useEffect(() => {
+    let active = true;
     authService
       .config()
       .then((res) => {
-        if (typeof res.data?.data?.googleEnabled === 'boolean') {
+        if (active && typeof res.data?.data?.googleEnabled === 'boolean') {
           setGoogleEnabled(res.data.data.googleEnabled);
         }
       })
       .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
+
+  const handleSelectAccount = (acc: RememberedAccount) => {
+    setError('');
+    setEmail(acc.email);
+    setPassword('');
+    requestAnimationFrame(() => {
+      passwordInputRef.current?.focus();
+    });
+  };
+
+  const handleUseAnotherAccount = () => {
+    setError('');
+    setEmail('');
+    setPassword('');
+    requestAnimationFrame(() => {
+      emailInputRef.current?.focus();
+    });
+  };
+
+  const handleRemoveRemembered = (targetEmail: string) => {
+    const remaining = removeRememberedAccount(targetEmail);
+    setRememberedAccounts(remaining);
+    if (email.trim().toLowerCase() === targetEmail.trim().toLowerCase()) {
+      setEmail('');
+    }
+  };
+
+  const handleToggleAccountMemory = (nextEnabled: boolean) => {
+    setRememberedAccountsEnabled(nextEnabled);
+    setAccountMemoryEnabled(nextEnabled);
+    setRememberedAccounts(nextEnabled ? getRememberedAccounts() : []);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (loading) return;
+    if (loading || signedInSuccess) return;
     setError('');
     setLoading(true);
     try {
       await login(email, password, rememberMe);
+      setSignedInSuccess(true);
       showToast('Signed in successfully', 'success');
       navigate('/', { replace: true });
     } catch (err) {
@@ -85,73 +155,100 @@ export const LoginPage: React.FC = () => {
 
   return (
     <AuthSplitLayout modeSwitcher="login">
-      <h1 className="text-xl font-bold text-white mb-1">Welcome back</h1>
-      <p className="text-xs text-slate-400 mb-6">
-        Sign in with your corporate account or Google Workspace.
-      </p>
+      <div className="flex items-start justify-between gap-2 mb-5">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-white">Welcome back</h1>
+          <p className="text-xs text-slate-400 mt-1">
+            Sign in with your FinCore account or Google Workspace.
+          </p>
+        </div>
+        <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-semibold text-emerald-300 shrink-0">
+          <ShieldCheck className="w-3 h-3" /> Secured
+        </span>
+      </div>
 
       {error && (
         <motion.div
-          initial={{ opacity: 0, y: -4 }}
+          initial={reduced ? false : { opacity: 0, y: -4 }}
           animate={{ opacity: 1, y: 0 }}
           role="alert"
-          className="mb-4 p-3 rounded-xl bg-rose-950/60 border border-rose-800 text-rose-200 text-xs"
+          className="mb-4 p-3 rounded-xl bg-rose-950/60 border border-rose-800/80 text-rose-200 text-xs"
         >
           {error}
         </motion.div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label htmlFor="login-email" className="block text-xs font-medium text-slate-300 mb-1.5">
-            Email Address <span className="text-rose-400">*</span>
-          </label>
-          <div className="relative">
-            <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              id="login-email"
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@company.com"
-              className="w-full h-10 pl-10 pr-3 rounded-xl bg-slate-800/90 border border-slate-700 text-white text-sm transition-all focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-            />
-          </div>
-        </div>
+      {signedInSuccess && (
+        <motion.div
+          initial={reduced ? false : { opacity: 0, y: -4 }}
+          animate={{ opacity: 1, y: 0 }}
+          role="status"
+          className="mb-4 p-3 rounded-xl bg-emerald-950/70 border border-emerald-700/70 text-emerald-200 text-xs flex items-center gap-2"
+        >
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>Authentication verified — opening your workspace...</span>
+        </motion.div>
+      )}
 
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <label htmlFor="login-password" className="text-xs font-medium text-slate-300">
-              Password <span className="text-rose-400">*</span>
-            </label>
+      {/* Application-controlled Account Selector (independent of Email input & browser autofill) */}
+      <AccountSelector
+        accounts={rememberedAccounts}
+        selectedEmail={email}
+        enabled={accountMemoryEnabled}
+        onSelectAccount={handleSelectAccount}
+        onUseAnotherAccount={handleUseAnotherAccount}
+        onRemoveAccount={handleRemoveRemembered}
+        onToggleEnabled={handleToggleAccountMemory}
+      />
+
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <AnimatedAuthInput
+          inputRef={emailInputRef}
+          id="login-email"
+          name="email"
+          label="Email Address"
+          requiredMark
+          icon={Mail}
+          type="email"
+          required
+          autoComplete="username"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="name@company.com"
+          hasError={Boolean(error)}
+        />
+
+        <AnimatedAuthInput
+          inputRef={passwordInputRef}
+          id="login-password"
+          name="password"
+          label="Password"
+          requiredMark
+          icon={Lock}
+          type={showPassword ? 'text' : 'password'}
+          required
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="••••••••"
+          hasError={Boolean(error)}
+          labelRight={
             <HoverSlideLink to="/forgot-password" className="text-xs text-emerald-400 hover:text-emerald-300">
               Forgot password?
             </HoverSlideLink>
-          </div>
-          <div className="relative">
-            <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              id="login-password"
-              type={showPassword ? 'text' : 'password'}
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full h-10 pl-10 pr-10 rounded-xl bg-slate-800/90 border border-slate-700 text-white text-sm transition-all focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-            />
-            <button
+          }
+          rightElement={
+            <motion.button
               type="button"
+              whileTap={reduced ? undefined : { scale: 0.88 }}
               aria-label={showPassword ? 'Hide password' : 'Show password'}
               onClick={() => setShowPassword((s) => !s)}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-200 transition-colors"
+              className="p-1 text-slate-400 hover:text-emerald-300 transition-colors"
             >
               {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
-          </div>
-        </div>
+            </motion.button>
+          }
+        />
 
         <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
           <input
@@ -164,9 +261,9 @@ export const LoginPage: React.FC = () => {
         </label>
 
         <SubmitButton
-          loading={loading}
+          loading={loading || signedInSuccess}
           label="Sign In"
-          loadingLabel="Signing in..."
+          loadingLabel={signedInSuccess ? 'Opening workspace...' : 'Signing in...'}
           className="w-full"
         />
       </form>
@@ -184,14 +281,14 @@ export const LoginPage: React.FC = () => {
 
       <motion.button
         type="button"
-        whileHover={{ y: -1 }}
-        whileTap={{ scale: 0.98 }}
-        disabled={!googleEnabled || googleLoading}
+        whileHover={reduced ? undefined : { y: -1 }}
+        whileTap={reduced ? undefined : { scale: 0.985 }}
+        disabled={!googleEnabled || googleLoading || loading}
         onClick={handleGoogleSignIn}
         title={!googleEnabled ? 'Google OAuth requires GOOGLE_CLIENT_ID on the server' : undefined}
-        className="btn-wave btn-wave-dark w-full h-10 rounded-xl border border-slate-700 bg-slate-800/70 text-slate-100 text-xs font-semibold flex items-center justify-center gap-2.5 transition-colors disabled:opacity-50"
+        className="w-full h-10 rounded-xl border border-slate-300/90 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold flex items-center justify-center gap-2.5 shadow-sm transition-colors disabled:opacity-55 disabled:cursor-not-allowed"
       >
-        <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
           <path
             fill="#4285F4"
             d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
@@ -225,13 +322,13 @@ export const LoginPage: React.FC = () => {
         </HoverSlideLink>
       </div>
 
-      {import.meta.env.DEV && (
+      {ENABLE_DEV_QUICK_FILL && (
         <div className="mt-5 pt-4 border-t border-slate-800">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
-            Dev Quick Fill (Password: Password123!)
+            Local Dev Quick Fill (Explicitly Enabled)
           </p>
           <div className="flex flex-wrap gap-1.5">
-            {DEMO_ACCOUNTS.map((acc) => (
+            {DEV_QUICK_FILL_ACCOUNTS.map((acc) => (
               <button
                 key={acc.email}
                 type="button"

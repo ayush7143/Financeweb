@@ -26,6 +26,7 @@ export interface IOrganization extends Document<mongoose.Types.ObjectId> {
   };
   defaultCurrency: string;
   fiscalYearStartMonth: number;
+  logoUrl?: string;
   taxConfig: {
     defaultGstRate: number;
     tdsEnabled: boolean;
@@ -84,6 +85,7 @@ const organizationSchema = new Schema<IOrganization>(
     },
     defaultCurrency: { type: String, default: 'INR', uppercase: true },
     fiscalYearStartMonth: { type: Number, min: 1, max: 12, default: 4 },
+    logoUrl: { type: String, trim: true },
     taxConfig: {
       defaultGstRate: { type: Number, default: 18 },
       tdsEnabled: { type: Boolean, default: true },

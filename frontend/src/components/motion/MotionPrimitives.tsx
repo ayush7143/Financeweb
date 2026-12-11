@@ -208,3 +208,110 @@ export const HoverSlideLink: React.FC<
     <span className={slide ? 'hover-slide-text' : undefined}>{children}</span>
   </Link>
 );
+
+export const scrollSectionVariants: Variants = {
+  hidden: { opacity: 0, y: 18 },
+  visible: {
+    opacity: 1,
+    y: 0,
+    transition: { duration: 0.36, ease: EASE_OUT },
+  },
+};
+
+export const scrollStaggerVariants: Variants = {
+  hidden: {},
+  visible: {
+    transition: {
+      staggerChildren: 0.055,
+      delayChildren: 0.04,
+    },
+  },
+};
+
+export const scrollCardVariants: Variants = {
+  hidden: { opacity: 0, y: 16, scale: 0.985 },
+  visible: {
+    opacity: 1,
+    y: 0,
+    scale: 1,
+    transition: { duration: 0.32, ease: EASE_OUT },
+  },
+};
+
+/**
+ * Scroll-triggered section entrance that gracefully falls back to immediate
+ * visibility under reduced motion or test environments lacking IntersectionObserver.
+ */
+export const ScrollRevealSection: React.FC<{
+  children: React.ReactNode;
+  className?: string;
+  delay?: number;
+}> = ({ children, className = '', delay = 0 }) => {
+  const reduced = useReducedMotion();
+  const canObserve = !reduced && typeof IntersectionObserver !== 'undefined';
+
+  return (
+    <motion.div
+      initial={canObserve ? 'hidden' : false}
+      whileInView={canObserve ? 'visible' : undefined}
+      animate={!canObserve ? 'visible' : undefined}
+      viewport={{ once: true, amount: 0.14 }}
+      variants={{
+        hidden: { opacity: 0, y: 18 },
+        visible: {
+          opacity: 1,
+          y: 0,
+          transition: { duration: reduced ? 0 : 0.36, delay: reduced ? 0 : delay, ease: EASE_OUT },
+        },
+      }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+};
+
+export const ScrollRevealGrid: React.FC<{
+  children: React.ReactNode;
+  className?: string;
+}> = ({ children, className = '' }) => {
+  const reduced = useReducedMotion();
+  const canObserve = !reduced && typeof IntersectionObserver !== 'undefined';
+
+  return (
+    <motion.div
+      initial={canObserve ? 'hidden' : false}
+      whileInView={canObserve ? 'visible' : undefined}
+      animate={!canObserve ? 'visible' : undefined}
+      viewport={{ once: true, amount: 0.1 }}
+      variants={scrollStaggerVariants}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+};
+
+export const ScrollRevealCard: React.FC<{
+  children: React.ReactNode;
+  className?: string;
+  id?: string;
+  hoverLift?: number;
+}> = ({ children, className = '', id, hoverLift = 4 }) => {
+  const reduced = useReducedMotion();
+
+  return (
+    <motion.div
+      id={id}
+      variants={scrollCardVariants}
+      whileHover={
+        !reduced && hoverLift > 0
+          ? { y: -hoverLift, transition: { duration: TIMINGS.button, ease: EASE_OUT } }
+          : undefined
+      }
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+};

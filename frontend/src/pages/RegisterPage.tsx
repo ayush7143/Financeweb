@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Check, Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -8,6 +8,7 @@ import { API_BASE_URL } from '../api/client';
 import { authService } from '../api/services';
 import { AccountType, CompanyOnboardingFields } from '../types';
 import { AuthSplitLayout } from '../components/auth/AuthSplitLayout';
+import { AnimatedAuthInput } from '../components/auth/AnimatedAuthInput';
 import { AccountTypeSelector } from '../components/auth/AccountTypeSelector';
 import {
   buildCompanyOnboardingPayload,
@@ -29,9 +30,20 @@ export const RegisterPage: React.FC = () => {
   const { register } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const reduced = useReducedMotion();
 
-  const [accountType, setAccountType] = useState<AccountType>('individual');
+  const initialType = searchParams.get('accountType') === 'business' ? 'business' : 'individual';
+  const selectedPlanCode = searchParams.get('plan');
+
+  const [accountType, setAccountType] = useState<AccountType>(initialType);
+
+  useEffect(() => {
+    const paramType = searchParams.get('accountType');
+    if (paramType === 'business' || paramType === 'individual') {
+      setAccountType(paramType);
+    }
+  }, [searchParams]);
   const [form, setForm] = useState({
     name: '',
     email: '',
@@ -154,7 +166,11 @@ export const RegisterPage: React.FC = () => {
             : 'Company ERP • Multi-role RBAC, payroll & GST billing'}
         </span>
         <span className="text-emerald-400 font-semibold shrink-0 ml-2">
-          {accountType === 'individual' ? 'Personal Plan' : '30-Day Trial'}
+          {selectedPlanCode
+            ? `Plan: ${selectedPlanCode}`
+            : accountType === 'individual'
+              ? 'Personal Plan'
+              : '30-Day Trial'}
         </span>
       </motion.div>
 
@@ -170,42 +186,29 @@ export const RegisterPage: React.FC = () => {
       )}
 
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
-        <div>
-          <label htmlFor="reg-name" className="block text-xs font-medium text-slate-300 mb-1">
-            Full Name <span className="text-rose-400">*</span>
-          </label>
-          <div className="relative">
-            <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              id="reg-name"
-              type="text"
-              required
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="Aarav Mehta"
-              className="w-full h-10 pl-10 pr-3 rounded-xl bg-slate-800/90 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-            />
-          </div>
-        </div>
+        <AnimatedAuthInput
+          id="reg-name"
+          label="Full Name"
+          requiredMark
+          icon={User}
+          type="text"
+          required
+          value={form.name}
+          onChange={(e) => setForm({ ...form, name: e.target.value })}
+          placeholder="Aarav Mehta"
+        />
 
-        <div>
-          <label htmlFor="reg-email" className="block text-xs font-medium text-slate-300 mb-1">
-            {accountType === 'business' ? 'Admin Email' : 'Email Address'}{' '}
-            <span className="text-rose-400">*</span>
-          </label>
-          <div className="relative">
-            <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              id="reg-email"
-              type="email"
-              required
-              value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
-              placeholder={accountType === 'business' ? 'finance@company.com' : 'you@example.com'}
-              className="w-full h-10 pl-10 pr-3 rounded-xl bg-slate-800/90 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-            />
-          </div>
-        </div>
+        <AnimatedAuthInput
+          id="reg-email"
+          label={accountType === 'business' ? 'Admin Email' : 'Email Address'}
+          requiredMark
+          icon={Mail}
+          type="email"
+          required
+          value={form.email}
+          onChange={(e) => setForm({ ...form, email: e.target.value })}
+          placeholder={accountType === 'business' ? 'finance@company.com' : 'you@example.com'}
+        />
 
         <AnimatePresence initial={false}>
           {accountType === 'business' && (
@@ -227,28 +230,27 @@ export const RegisterPage: React.FC = () => {
         </AnimatePresence>
 
         <div>
-          <label htmlFor="reg-password" className="block text-xs font-medium text-slate-300 mb-1">
-            Password <span className="text-rose-400">*</span>
-          </label>
-          <div className="relative">
-            <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              id="reg-password"
-              type={showPassword ? 'text' : 'password'}
-              required
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
-              className="w-full h-10 pl-10 pr-10 rounded-xl bg-slate-800/90 border border-slate-700 text-white text-sm focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-            />
-            <button
-              type="button"
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
-              onClick={() => setShowPassword((s) => !s)}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-200"
-            >
-              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
-          </div>
+          <AnimatedAuthInput
+            id="reg-password"
+            label="Password"
+            requiredMark
+            icon={Lock}
+            type={showPassword ? 'text' : 'password'}
+            required
+            value={form.password}
+            onChange={(e) => setForm({ ...form, password: e.target.value })}
+            rightElement={
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.88 }}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                onClick={() => setShowPassword((s) => !s)}
+                className="p-1 text-slate-400 hover:text-emerald-300 transition-colors"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </motion.button>
+            }
+          />
           <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Password requirements">
             {PASSWORD_RULES.map((rule) => {
               const passed = rule.test(form.password);

@@ -25,6 +25,7 @@ export interface IUser extends Document<mongoose.Types.ObjectId> {
   status: 'active' | 'suspended' | 'invited';
   phoneNumber?: string;
   avatarUrl?: string;
+  profileImageUrl?: string;
   lastLoginAt?: Date;
   failedLoginAttempts: number;
   lockUntil?: Date | null;
@@ -65,6 +66,7 @@ const userSchema = new Schema<IUser>(
     status: { type: String, enum: ['active', 'suspended', 'invited'], default: 'active', index: true },
     phoneNumber: { type: String, trim: true },
     avatarUrl: { type: String, trim: true },
+    profileImageUrl: { type: String, trim: true },
     lastLoginAt: { type: Date },
     failedLoginAttempts: { type: Number, default: 0 },
     lockUntil: { type: Date, default: null },

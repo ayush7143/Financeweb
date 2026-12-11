@@ -15,6 +15,8 @@ import {
   LoginHistory,
 } from '../../models';
 import { authenticate, asyncHandler } from '../../middleware/auth';
+import { uploadBrandImageMemory } from '../../middleware/upload';
+import { removeOwnerImageAssets, saveOwnerImageAsset } from '../media/media.service';
 import { validate } from '../../middleware/validate';
 import { sendSuccess } from '../../utils/apiResponse';
 import { BadRequestError, ConflictError, ForbiddenError, UnauthorizedError, NotFoundError } from '../../utils/errors';
@@ -100,7 +102,7 @@ async function buildUserPayload(userId: string, preferredOrgId?: string | null) 
   let memberships = await UserMembership.find({ userId: user._id, status: 'active' })
     .populate(
       'organizationId',
-      'name slug workspaceType ownerUserId status defaultCurrency gstin subscription planId'
+      'name slug workspaceType ownerUserId status defaultCurrency gstin logoUrl subscription planId'
     )
     .populate('roleIds', 'name slug workspaceScope permissions');
 
@@ -131,7 +133,7 @@ async function buildUserPayload(userId: string, preferredOrgId?: string | null) 
   if (user.isSuperAdmin) {
     const allOrgs = await Organization.find({
       $or: [{ workspaceType: { $ne: 'personal' } }, { ownerUserId: user._id }],
-    }).select('name slug workspaceType ownerUserId status defaultCurrency gstin subscription planId');
+    }).select('name slug workspaceType ownerUserId status defaultCurrency gstin logoUrl subscription planId');
     organizations = allOrgs.map((org, idx) => ({
       organization: org,
       roles: [],
@@ -182,7 +184,8 @@ async function buildUserPayload(userId: string, preferredOrgId?: string | null) 
       onboardingCompleted: user.onboardingCompleted,
       status: user.status,
       phoneNumber: user.phoneNumber,
-      avatarUrl: user.avatarUrl,
+      avatarUrl: user.profileImageUrl || user.avatarUrl,
+      profileImageUrl: user.profileImageUrl || user.avatarUrl,
       authProvider: user.authProvider,
       lastLoginAt: user.lastLoginAt,
       mustChangePassword: Boolean(user.mustChangePassword),
@@ -801,16 +804,30 @@ router.put(
       name: z.string().min(2).max(100).trim().optional(),
       phoneNumber: z.string().max(30).trim().optional(),
       avatarUrl: z.string().url().optional().or(z.literal('')),
+      profileImageUrl: z.string().url().optional().or(z.literal('')),
     }),
   }),
   asyncHandler(async (req: Request, res: Response) => {
     const user = await User.findById(req.auth!.userId);
     if (!user) throw new NotFoundError('User not found');
 
-    const prev = { name: user.name, phoneNumber: user.phoneNumber, avatarUrl: user.avatarUrl };
+    const prev = {
+      name: user.name,
+      phoneNumber: user.phoneNumber,
+      avatarUrl: user.avatarUrl,
+      profileImageUrl: user.profileImageUrl,
+    };
     if (req.body.name !== undefined) user.name = req.body.name;
     if (req.body.phoneNumber !== undefined) user.phoneNumber = req.body.phoneNumber;
-    if (req.body.avatarUrl !== undefined) user.avatarUrl = req.body.avatarUrl || undefined;
+    const incomingUrl =
+      req.body.profileImageUrl !== undefined ? req.body.profileImageUrl : req.body.avatarUrl;
+    if (incomingUrl !== undefined) {
+      user.profileImageUrl = incomingUrl || undefined;
+      user.avatarUrl = incomingUrl || undefined;
+      if (!incomingUrl) {
+        await removeOwnerImageAssets('user', user._id);
+      }
+    }
     await user.save();
 
     await recordAuditLog({
@@ -821,7 +838,88 @@ router.put(
       module: 'auth',
       recordId: user._id.toString(),
       previousValues: prev,
-      newValues: { name: user.name, phoneNumber: user.phoneNumber, avatarUrl: user.avatarUrl },
+      newValues: {
+        name: user.name,
+        phoneNumber: user.phoneNumber,
+        avatarUrl: user.avatarUrl,
+        profileImageUrl: user.profileImageUrl,
+      },
+      req,
+    });
+
+    const profile = await buildUserPayload(user._id.toString(), req.auth!.organizationId);
+    sendSuccess(res, profile);
+  })
+);
+
+router.post(
+  '/profile/photo',
+  authenticate,
+  uploadBrandImageMemory.single('photo'),
+  asyncHandler(async (req: Request, res: Response) => {
+    if (!req.file) {
+      throw new BadRequestError('Profile image file is required');
+    }
+    const user = await User.findById(req.auth!.userId);
+    if (!user) throw new NotFoundError('User not found');
+
+    const prevUrl = user.profileImageUrl || user.avatarUrl || null;
+    const { url, asset } = await saveOwnerImageAsset({
+      ownerType: 'user',
+      ownerId: user._id,
+      file: req.file,
+      uploadedBy: user._id,
+    });
+
+    user.profileImageUrl = url;
+    user.avatarUrl = url;
+    await user.save();
+
+    await recordAuditLog({
+      organizationId: req.auth!.organizationId,
+      userId: user._id,
+      userEmail: user.email,
+      action: 'profile_photo_updated',
+      module: 'auth',
+      recordId: user._id.toString(),
+      previousValues: { profileImageUrl: prevUrl },
+      newValues: {
+        profileImageUrl: url,
+        mimeType: asset.mimeType,
+        width: asset.width,
+        height: asset.height,
+        sizeBytes: asset.sizeBytes,
+      },
+      req,
+    });
+
+    const profile = await buildUserPayload(user._id.toString(), req.auth!.organizationId);
+    sendSuccess(res, profile);
+  })
+);
+
+router.delete(
+  '/profile/photo',
+  authenticate,
+  asyncHandler(async (req: Request, res: Response) => {
+    const user = await User.findById(req.auth!.userId);
+    if (!user) throw new NotFoundError('User not found');
+
+    const prevUrl = user.profileImageUrl || user.avatarUrl || null;
+    await removeOwnerImageAssets('user', user._id);
+    user.profileImageUrl = undefined;
+    user.avatarUrl = undefined;
+    await user.save();
+
+    await recordAuditLog({
+      organizationId: req.auth!.organizationId,
+      userId: user._id,
+      userEmail: user.email,
+      action: 'profile_photo_removed',
+      module: 'auth',
+      recordId: user._id.toString(),
+      previousValues: { profileImageUrl: prevUrl },
+      newValues: { profileImageUrl: null },
       req,
     });
 

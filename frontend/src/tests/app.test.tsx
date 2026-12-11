@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { Receipt } from 'lucide-react';
@@ -43,10 +43,25 @@ import {
   computeOuterTooltipPlacement,
 } from '../components/charts/InteractiveDoughnutChart';
 import { ReportsPage } from '../pages/ReportsPage';
+import { PublicLayout } from '../components/public/PublicLayout';
+import { HomePage } from '../pages/public/HomePage';
+import { FeaturesPage } from '../pages/public/FeaturesPage';
+import { PricingPage } from '../pages/public/PricingPage';
+import { AboutPage } from '../pages/public/AboutPage';
+import { ContactPage } from '../pages/public/ContactPage';
+import { PrivacyPolicyPage, TermsOfServicePage } from '../pages/public/LegalPages';
 import { OrganizationsPage } from '../pages/OrganizationsPage';
 import { DashboardPage } from '../pages/DashboardPage';
 import { SettingsPage } from '../pages/SettingsPage';
+import { AccountingPage } from '../pages/AccountingPage';
 import { formatCurrency } from '../utils/format';
+import {
+  clearRememberedAccounts,
+  getRememberedAccounts,
+  isRememberedAccountsEnabled,
+  saveRememberedAccount,
+  setRememberedAccountsEnabled,
+} from '../utils/rememberedAccounts';
 
 const mockChangePassword = vi.fn().mockResolvedValue({ data: { data: { message: 'ok' } } });
 const mockRefreshProfile = vi.fn().mockResolvedValue(undefined);
@@ -58,6 +73,12 @@ const mockRegister = vi.fn().mockResolvedValue(undefined);
 const mockCompleteWorkspaceOnboarding = vi.fn().mockResolvedValue(undefined);
 let mockActiveWorkspaceType: 'company' | 'personal' = 'company';
 let mockIsSuperAdmin = false;
+let mockProfileImageUrl: string | undefined = undefined;
+let mockOrgLogoUrl: string | undefined = undefined;
+const mockUploadProfilePhoto = vi.fn().mockResolvedValue({ data: { data: {} } });
+const mockRemoveProfilePhoto = vi.fn().mockResolvedValue({ data: { data: {} } });
+const mockUploadOrgLogo = vi.fn().mockResolvedValue({ data: { data: {} } });
+const mockRemoveOrgLogo = vi.fn().mockResolvedValue({ data: { data: {} } });
 let mockAuthOrgs: Array<{
   organization: {
     _id: string;
@@ -66,6 +87,7 @@ let mockAuthOrgs: Array<{
     workspaceType: 'company' | 'personal';
     status: 'active' | 'suspended';
     defaultCurrency: string;
+    logoUrl?: string;
   };
   roles: Array<{ _id: string; name: string; slug: string }>;
   isDefault: boolean;
@@ -234,9 +256,69 @@ const mockOrgDetails = vi.fn().mockResolvedValue({
     },
   },
 });
+let mockOverridePermissions: string[] | null = null;
+let mockIsAuthenticated = true;
+const mockListPublicPlans = vi.fn().mockImplementation(async (workspaceType?: 'individual' | 'business') => {
+  const allPlans = [
+    {
+      id: 'plan-ind',
+      code: 'individual_standard',
+      name: 'Personal Standard',
+      workspaceType: 'individual',
+      description: 'Personal expense tracking and budgets.',
+      features: ['Personal Expense Tracking', 'Monthly Budgets'],
+      enabledModules: ['dashboard', 'expenses', 'budgets'],
+      limits: { maxUsers: 1, maxEmployees: 0, maxMonthlyTransactions: 500, storageQuotaMb: 512 },
+      rbacFeatures: { customRoles: false, auditLogs: false, multiStageApprovals: false, advancedReporting: false },
+      isDefault: true,
+      sortOrder: 1,
+      recommended: false,
+      pricing: {
+        currency: 'INR',
+        price: null,
+        monthlyPrice: null,
+        yearlyPrice: null,
+        billingPeriod: null,
+        trialDays: null,
+        isFree: false,
+        isConfigured: false,
+      },
+    },
+    {
+      id: 'plan-growth',
+      code: 'growth',
+      name: 'Business Growth',
+      workspaceType: 'business',
+      description: 'Multi-user ERP with GST, payroll, and double-entry accounting.',
+      features: ['Double-Entry Accounting', 'Payroll & GST'],
+      enabledModules: ['dashboard', 'expenses', 'vendors', 'employees', 'payroll', 'invoices', 'payments', 'accounting'],
+      limits: { maxUsers: 25, maxEmployees: 200, maxMonthlyTransactions: 10000, storageQuotaMb: 10240 },
+      rbacFeatures: { customRoles: true, auditLogs: true, multiStageApprovals: true, advancedReporting: true },
+      isDefault: false,
+      sortOrder: 2,
+      recommended: true,
+      pricing: {
+        currency: 'INR',
+        price: 1999,
+        monthlyPrice: 1999,
+        yearlyPrice: 19990,
+        billingPeriod: 'monthly',
+        trialDays: 30,
+        isFree: false,
+        isConfigured: true,
+      },
+    },
+  ];
+  const filtered = workspaceType ? allPlans.filter((p) => p.workspaceType === workspaceType) : allPlans;
+  return { data: { data: filtered } };
+});
 const mockOrgUpdateStatus = vi.fn().mockResolvedValue({ data: { data: {} } });
 const mockHasPermission = (p: string | string[]) => {
+  if (mockIsSuperAdmin) return true;
   const list = Array.isArray(p) ? p : [p];
+  if (mockOverridePermissions !== null) {
+    return list.some((k) => mockOverridePermissions!.includes(k));
+  }
   return (
     list.includes('expenses:read') ||
     list.includes('expenses:create') ||
@@ -260,6 +342,9 @@ vi.mock('../api/services', () => ({
   authService: {
     config: vi.fn().mockResolvedValue({ data: { data: { googleEnabled: true } } }),
     changePassword: (...args: unknown[]) => mockChangePassword(...args),
+    updateProfile: vi.fn().mockResolvedValue({ data: { data: {} } }),
+    uploadProfilePhoto: (...args: unknown[]) => mockUploadProfilePhoto(...args),
+    removeProfilePhoto: (...args: unknown[]) => mockRemoveProfilePhoto(...args),
     getSessions: vi.fn().mockResolvedValue({ data: { data: [] } }),
     getLoginHistory: vi.fn().mockResolvedValue({ data: { data: [] } }),
   },
@@ -356,10 +441,14 @@ vi.mock('../api/services', () => ({
     platformDirectory: (...args: unknown[]) => mockOrgDirectory(...args),
     details: (...args: unknown[]) => mockOrgDetails(...args),
     create: vi.fn().mockResolvedValue({ data: { data: {} } }),
+    update: vi.fn().mockResolvedValue({ data: { data: {} } }),
+    uploadLogo: (...args: unknown[]) => mockUploadOrgLogo(...args),
+    removeLogo: (...args: unknown[]) => mockRemoveOrgLogo(...args),
     updateStatus: (...args: unknown[]) => mockOrgUpdateStatus(...args),
     updateSubscription: vi.fn().mockResolvedValue({ data: { data: {} } }),
   },
   subscriptionService: {
+    listPublicPlans: (...args: unknown[]) => mockListPublicPlans(...(args as ['individual' | 'business' | undefined])),
     listPlans: vi.fn().mockResolvedValue({
       data: {
         data: [
@@ -407,6 +496,40 @@ vi.mock('../api/services', () => ({
       },
     }),
   },
+  accountingService: {
+    accounts: vi.fn().mockResolvedValue({
+      data: { data: [{ _id: 'a1', code: '1010', name: 'Cash at Bank', type: 'Asset', isSystem: true }] },
+    }),
+    journals: vi.fn().mockResolvedValue({ data: { data: [] } }),
+    ledger: vi.fn().mockResolvedValue({ data: { data: [] } }),
+    trialBalance: vi.fn().mockResolvedValue({
+      data: {
+        data: {
+          accounts: [],
+          totals: { totalDebit: 0, totalCredit: 0, isBalanced: true },
+        },
+      },
+    }),
+    balanceSheet: vi.fn().mockResolvedValue({
+      data: {
+        data: {
+          assets: [],
+          liabilities: [],
+          equity: [],
+          totals: {
+            totalAssets: 0,
+            totalLiabilities: 0,
+            totalEquity: 0,
+            totalLiabilitiesAndEquity: 0,
+            isBalanced: true,
+          },
+        },
+      },
+    }),
+  },
+  automationService: {
+    list: vi.fn().mockResolvedValue({ data: { data: [] } }),
+  },
 }));
 
 vi.mock('../context/ToastContext', () => ({
@@ -419,7 +542,14 @@ vi.mock('../context/ThemeContext', () => ({
 
 vi.mock('../context/AuthContext', () => ({
   useAuth: () => ({
-    user: { id: 'u1', name: 'Test User', email: 'test@fincore.dev', isSuperAdmin: mockIsSuperAdmin },
+    user: {
+      id: 'u1',
+      name: 'Test User',
+      email: 'test@fincore.dev',
+      isSuperAdmin: mockIsSuperAdmin,
+      profileImageUrl: mockProfileImageUrl,
+      avatarUrl: mockProfileImageUrl,
+    },
     organizations: mockAuthOrgs,
     activeOrganizationId: 'org-alpha',
     activeOrganization: {
@@ -429,15 +559,23 @@ vi.mock('../context/AuthContext', () => ({
       workspaceType: mockActiveWorkspaceType,
       status: 'active',
       defaultCurrency: 'INR',
+      logoUrl: mockOrgLogoUrl,
     },
     activeWorkspaceType: mockActiveWorkspaceType,
-    isAuthenticated: true,
+    isAuthenticated: mockIsAuthenticated,
     isLoading: false,
     access: {
       isSuperAdmin: mockIsSuperAdmin,
       workspaceType: mockActiveWorkspaceType,
       roleNames: [mockIsSuperAdmin ? 'Platform Super Admin' : mockActiveWorkspaceType === 'personal' ? 'Individual Owner' : 'Employee'],
-      permissions: ['expenses:read', 'expenses:create', 'vendors:read', 'vendors:create', 'reports:read'],
+      permissions:
+        mockOverridePermissions ?? [
+          'expenses:read',
+          'expenses:create',
+          'vendors:read',
+          'vendors:create',
+          'reports:read',
+        ],
     },
     switchOrganization: mockSwitchOrganization,
     refreshProfile: mockRefreshProfile,
@@ -614,7 +752,7 @@ describe('Enterprise UI Components', () => {
     vi.useRealTimers();
   });
 
-  it('renders modern split-screen LoginPage with password visibility toggle and Google sign-in button', () => {
+  it('renders modern split-screen LoginPage with animated auth inputs, retains typing focus, toggles password visibility, and shows Google sign-in button', () => {
     render(
       <MemoryRouter>
         <MotionConfig reducedMotion="always">
@@ -622,6 +760,21 @@ describe('Enterprise UI Components', () => {
         </MotionConfig>
       </MemoryRouter>
     );
+
+    const emailInput = screen.getByLabelText(/Email Address/i) as HTMLInputElement;
+    const emailShell = emailInput.closest('.auth-input-shell');
+    expect(emailShell).toBeTruthy();
+    expect(emailShell?.getAttribute('data-focused')).toBe('false');
+
+    emailInput.focus();
+    fireEvent.focus(emailInput);
+    expect(emailShell?.getAttribute('data-focused')).toBe('true');
+
+    for (const nextVal of ['a', 'aa', 'aarav@fincore.dev']) {
+      fireEvent.change(emailInput, { target: { value: nextVal } });
+      expect(document.activeElement).toBe(emailInput);
+    }
+    expect(emailShell?.getAttribute('data-filled')).toBe('true');
 
     const pwdInput = screen.getByPlaceholderText('••••••••') as HTMLInputElement;
     expect(pwdInput.type).toBe('password');
@@ -632,28 +785,55 @@ describe('Enterprise UI Components', () => {
     expect(screen.getByRole('button', { name: /Google/i })).toBeInTheDocument();
   });
 
-  it('renders AppShell expandable dropdown navigation and hides unauthorized Administration/Audit items', () => {
-    render(
-      <MemoryRouter initialEntries={['/expenses']}>
-        <MotionConfig reducedMotion="always">
-          <AppShell />
-        </MotionConfig>
-      </MemoryRouter>
-    );
+  it('renders AppShell simplified navigation, expands Finance submenu when permitted, and hides unauthorized Administration/Accounting items', () => {
+    mockOverridePermissions = [
+      'expenses:read',
+      'expenses:create',
+      'vendors:read',
+      'vendors:create',
+      'reports:read',
+      'budgets:read',
+      'income:read',
+      'accounting:read',
+    ];
+    try {
+      render(
+        <MemoryRouter initialEntries={['/accounting?tab=balance-sheet']}>
+          <MotionConfig reducedMotion="always">
+            <AppShell />
+          </MotionConfig>
+        </MemoryRouter>
+      );
 
-    // Authorized Expenses dropdown is visible and auto-expanded
-    expect(screen.getByText('All Expenses')).toBeInTheDocument();
-    expect(screen.getByText('Vendor Expenses')).toBeInTheDocument();
+      // Finance & Budgets dropdown is visible, auto-expanded on /accounting?tab=balance-sheet, and highlights Transactions & Journals
+      expect(screen.getByRole('button', { name: /^Finance & Budgets$/i })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Budgets & Income' })).toBeInTheDocument();
+      const ledgerNavLink = screen.getByRole('link', { name: 'Transactions & Journals' });
+      expect(ledgerNavLink).toBeInTheDocument();
+      expect(ledgerNavLink).toHaveAttribute('href', '/accounting?tab=journals');
+      expect(ledgerNavLink.className).toContain('bg-emerald-600');
 
-    // Unauthorized Administration / Security Audit / Login History items are hidden
-    expect(screen.queryByText('Administration')).not.toBeInTheDocument();
-    expect(screen.queryByText('Security Audit Logs')).not.toBeInTheDocument();
-    expect(screen.queryByText('Login History')).not.toBeInTheDocument();
+      // Separate top-level Accounting tab & redundant entity/report submenus are removed
+      expect(screen.queryByRole('button', { name: /^Accounting$/i })).not.toBeInTheDocument();
+      expect(screen.queryByText('All Expenses')).not.toBeInTheDocument();
+      expect(screen.queryByText('All Vendors')).not.toBeInTheDocument();
 
-    // Sidebar collapse/expand toggle persists preference
-    const collapseBtn = screen.getByRole('button', { name: /Collapse sidebar/i });
-    fireEvent.click(collapseBtn);
-    expect(screen.getByRole('button', { name: /Expand sidebar/i })).toBeInTheDocument();
+      // Flattened direct links are present for permitted modules
+      expect(screen.getByRole('link', { name: /^Expenses$/i })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /^Vendors$/i })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /^Reports$/i })).toBeInTheDocument();
+
+      // Unauthorized Administration / Security Audit / Login History items are hidden
+      expect(screen.queryByText('Administration')).not.toBeInTheDocument();
+      expect(screen.queryByText('Audit & Security Logs')).not.toBeInTheDocument();
+
+      // Sidebar collapse/expand toggle persists preference
+      const collapseBtn = screen.getByRole('button', { name: /Collapse sidebar/i });
+      fireEvent.click(collapseBtn);
+      expect(screen.getByRole('button', { name: /Expand sidebar/i })).toBeInTheDocument();
+    } finally {
+      mockOverridePermissions = null;
+    }
   });
 
   it('filters QuickActionsPalette dynamically by user RBAC permissions and search query', () => {
@@ -961,30 +1141,35 @@ describe('Enterprise UI Components', () => {
 
   it('applies reusable hover-slide-text, hover-underline-ltr, and hover-nav-label classes cleanly across links, tables, and sidebar nav', () => {
     localStorage.removeItem('fincore.sidebar.collapsed');
-    render(
-      <MemoryRouter initialEntries={['/expenses']}>
-        <MotionConfig reducedMotion="always">
-          <div>
-            <HoverSlideLink to="/reports">Open Reports</HoverSlideLink>
-            <DataTable
-              data={[{ _id: '1', ref: 'INV-001' }]}
-              columns={[{ key: 'ref', header: 'Invoice Ref', sortable: true }]}
-            />
-            <AppShell />
-          </div>
-        </MotionConfig>
-      </MemoryRouter>
-    );
+    mockOverridePermissions = ['expenses:read', 'budgets:read', 'accounting:read', 'reports:read'];
+    try {
+      render(
+        <MemoryRouter initialEntries={['/budgets']}>
+          <MotionConfig reducedMotion="always">
+            <div>
+              <HoverSlideLink to="/reports">Open Reports</HoverSlideLink>
+              <DataTable
+                data={[{ _id: '1', ref: 'INV-001' }]}
+                columns={[{ key: 'ref', header: 'Invoice Ref', sortable: true }]}
+              />
+              <AppShell />
+            </div>
+          </MotionConfig>
+        </MemoryRouter>
+      );
 
-    const link = screen.getByRole('link', { name: /Open Reports/i });
-    expect(link.className).toContain('hover-underline-ltr');
-    expect(link.querySelector('.hover-slide-text')).toBeTruthy();
+      const link = screen.getByRole('link', { name: /Open Reports/i });
+      expect(link.className).toContain('hover-underline-ltr');
+      expect(link.querySelector('.hover-slide-text')).toBeTruthy();
 
-    const sortBtn = screen.getByRole('button', { name: /Invoice Ref/i });
-    expect(sortBtn.querySelector('.hover-slide-text')).toBeTruthy();
+      const sortBtn = screen.getByRole('button', { name: /Invoice Ref/i });
+      expect(sortBtn.querySelector('.hover-slide-text')).toBeTruthy();
 
-    const nestedLabel = screen.getByText('Vendor Expenses');
-    expect(nestedLabel.className).toContain('hover-nav-label');
+      const nestedLabel = screen.getByText('Transactions & Journals');
+      expect(nestedLabel.className).toContain('hover-nav-label');
+    } finally {
+      mockOverridePermissions = null;
+    }
   });
 
   it('applies centre-outward btn-wave classes on SubmitButton and ActionButton while excluding hover slide when disabled', () => {
@@ -1410,6 +1595,615 @@ describe('Enterprise UI Components', () => {
     } finally {
       mockAuthOrgs = [];
       mockActiveWorkspaceType = 'company';
+    }
+  });
+
+  it('enforces simplified role-based and workspace-isolated sidebar navigation across Super Admin, Accountant, Employee, Individual Owner, and Mobile drawer', async () => {
+    localStorage.removeItem('fincore.sidebar.collapsed');
+    try {
+      // 1. Platform / Company Super Admin in company workspace:
+      // Finance (2 sub-items), Administration (4 sub-items), flattened modules, no Accounting tab
+      mockIsSuperAdmin = true;
+      mockActiveWorkspaceType = 'company';
+      const adminRender = render(
+        <MemoryRouter initialEntries={['/roles?tab=history']}>
+          <MotionConfig reducedMotion="always">
+            <AppShell />
+          </MotionConfig>
+        </MemoryRouter>
+      );
+
+      expect(screen.queryByRole('button', { name: /^Accounting$/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /^Accounting$/i })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Finance & Budgets$/i })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Budgets & Income' })).toBeInTheDocument();
+      const ledgerLink = screen.getByRole('link', { name: 'Transactions & Journals' });
+      expect(ledgerLink).toHaveAttribute('href', '/accounting?tab=journals');
+
+      expect(screen.getByRole('button', { name: /^Administration$/i })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'User Management' })).toBeInTheDocument();
+      const rolesLink = screen.getByRole('link', { name: 'Roles & Permissions' });
+      expect(rolesLink.className).toContain('bg-emerald-600');
+      expect(screen.getByRole('link', { name: 'Organizations' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Audit & Security Logs' })).toBeInTheDocument();
+      expect(screen.queryByText('Role Assignments')).not.toBeInTheDocument();
+      expect(screen.queryByText('Login History')).not.toBeInTheDocument();
+
+      // Open mobile drawer and verify consistent simplified items
+      fireEvent.click(screen.getByRole('button', { name: /Open navigation menu/i }));
+      expect(screen.getAllByText('Transactions & Journals').length).toBeGreaterThanOrEqual(2);
+      adminRender.unmount();
+
+      // 2. Accountant in company workspace: verify Finance & Budgets -> Transactions & Journals stays highlighted across all 6 accounting tabs
+      mockIsSuperAdmin = false;
+      mockOverridePermissions = [
+        'dashboard:read',
+        'budgets:read',
+        'income:read',
+        'accounting:read',
+        'expenses:read',
+        'vendors:read',
+        'invoices:read',
+        'payments:read',
+        'reports:read',
+        'approvals:read',
+      ];
+      for (const acctTab of ['journals', 'ledger', 'trial-balance', 'balance-sheet', 'accounts', 'automation']) {
+        const acctTabRender = render(
+          <MemoryRouter initialEntries={[`/accounting?tab=${acctTab}`]}>
+            <MotionConfig reducedMotion="always">
+              <AppShell />
+            </MotionConfig>
+          </MemoryRouter>
+        );
+        expect(screen.getByRole('link', { name: 'Transactions & Journals' }).className).toContain(
+          'bg-emerald-600'
+        );
+        if (acctTab === 'journals') {
+          expect(screen.getByRole('link', { name: /^Invoices$/i })).toBeInTheDocument();
+          expect(screen.getByRole('link', { name: /^Payments$/i })).toBeInTheDocument();
+          expect(screen.queryByText('Administration')).not.toBeInTheDocument();
+          expect(screen.queryByText('Employees')).not.toBeInTheDocument();
+          expect(screen.queryByText('Payroll')).not.toBeInTheDocument();
+        }
+        acctTabRender.unmount();
+      }
+
+      // 3. Employee in company workspace: Dashboard, Expenses, Payroll, Approvals, Settings only
+      mockOverridePermissions = ['dashboard:read', 'expenses:read', 'payroll:read', 'approvals:read'];
+      const empRender = render(
+        <MemoryRouter initialEntries={['/expenses']}>
+          <MotionConfig reducedMotion="always">
+            <AppShell />
+          </MotionConfig>
+        </MemoryRouter>
+      );
+      expect(screen.getByRole('link', { name: /^Dashboard$/i })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /^Expenses$/i })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /^Payroll$/i })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /^Approvals$/i })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /^Settings$/i })).toBeInTheDocument();
+      expect(screen.queryByText('Finance & Budgets')).not.toBeInTheDocument();
+      expect(screen.queryByText('Administration')).not.toBeInTheDocument();
+      empRender.unmount();
+
+      // 4. Individual Owner in Personal workspace: Finance & Budgets collapses to direct link (/budgets), zero company modules
+      mockActiveWorkspaceType = 'personal';
+      mockOverridePermissions = [
+        'dashboard:read',
+        'budgets:read',
+        'income:read',
+        'expenses:read',
+        'reports:read',
+      ];
+      const personalRender = render(
+        <MemoryRouter initialEntries={['/budgets']}>
+          <MotionConfig reducedMotion="always">
+            <AppShell />
+          </MotionConfig>
+        </MemoryRouter>
+      );
+      const personalFinanceLink = screen.getByRole('link', { name: /^Finance & Budgets$/i });
+      expect(personalFinanceLink).toHaveAttribute('href', '/budgets');
+      expect(screen.queryByRole('button', { name: /^Finance & Budgets$/i })).not.toBeInTheDocument();
+      expect(screen.queryByText('Transactions & Journals')).not.toBeInTheDocument();
+      expect(screen.queryByText('Vendors')).not.toBeInTheDocument();
+      expect(screen.queryByText('Employees')).not.toBeInTheDocument();
+      expect(screen.queryByText('Payroll')).not.toBeInTheDocument();
+      expect(screen.queryByText('Invoices')).not.toBeInTheDocument();
+      expect(screen.queryByText('Payments')).not.toBeInTheDocument();
+      expect(screen.queryByText('Approvals')).not.toBeInTheDocument();
+      expect(screen.queryByText('Administration')).not.toBeInTheDocument();
+      personalRender.unmount();
+
+      // 5. End-to-end route navigation: clicking Finance & Budgets -> Transactions & Journals opens AccountingPage with all 6 tabs and keeps sidebar highlighted across tab switches
+      mockActiveWorkspaceType = 'company';
+      mockOverridePermissions = ['dashboard:read', 'budgets:read', 'income:read', 'accounting:read'];
+      const acctE2E = render(
+        <MemoryRouter initialEntries={['/budgets']}>
+          <MotionConfig reducedMotion="always">
+            <Routes>
+              <Route element={<AppShell />}>
+                <Route path="/budgets" element={<div>Budgets Route</div>} />
+                <Route path="/accounting" element={<AccountingPage />} />
+              </Route>
+            </Routes>
+          </MotionConfig>
+        </MemoryRouter>
+      );
+      expect(screen.getByText('Budgets Route')).toBeInTheDocument();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('link', { name: 'Transactions & Journals' }));
+      });
+      expect(await screen.findByText('Double-Entry Accounting & Automation')).toBeInTheDocument();
+      for (const tabLabel of [
+        'Journal Entries',
+        'General Ledger',
+        'Trial Balance',
+        'Balance Sheet',
+        'Chart of Accounts',
+        'Recurring & Automation',
+      ]) {
+        const tabBtn = screen.getByRole('tab', { name: tabLabel });
+        expect(tabBtn).toBeInTheDocument();
+        await act(async () => {
+          fireEvent.click(tabBtn);
+        });
+        expect(screen.getByRole('link', { name: 'Transactions & Journals' }).className).toContain(
+          'bg-emerald-600'
+        );
+      }
+      acctE2E.unmount();
+    } finally {
+      mockIsSuperAdmin = false;
+      mockActiveWorkspaceType = 'company';
+      mockOverridePermissions = null;
+    }
+  });
+
+  it('supports responsive full-width Settings layout, Profile Picture & Company Logo upload/replace/remove/validation, and Header/Sidebar/Switcher branding', async () => {
+    mockUploadProfilePhoto.mockClear();
+    mockRemoveProfilePhoto.mockClear();
+    mockUploadOrgLogo.mockClear();
+    mockRemoveOrgLogo.mockClear();
+    try {
+      mockActiveWorkspaceType = 'company';
+      mockOverridePermissions = [
+        'dashboard:read',
+        'expenses:read',
+        'organizations:update',
+        'settings:manage',
+      ];
+      mockProfileImageUrl = undefined;
+      mockOrgLogoUrl = undefined;
+
+      const s1 = render(
+        <MemoryRouter>
+          <MotionConfig reducedMotion="always">
+            <SettingsPage />
+          </MotionConfig>
+        </MemoryRouter>
+      );
+
+      // Full-width responsive layout without restrictive max-w-4xl container
+      expect(s1.container.firstElementChild?.className).not.toContain('max-w-4xl');
+      expect(screen.getByText('Personal Profile Picture')).toBeInTheDocument();
+      expect(screen.getByText('Company Logo')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Upload Photo/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Upload Logo/i })).toBeInTheDocument();
+
+      // Reject oversized or unsupported files before calling upload API
+      const photoInput = screen.getByLabelText('Upload profile photo') as HTMLInputElement;
+      const logoInput = screen.getByLabelText('Upload company logo') as HTMLInputElement;
+
+      const invalidSvg = new File(['<svg></svg>'], 'bad.svg', { type: 'image/svg+xml' });
+      await act(async () => {
+        fireEvent.change(photoInput, { target: { files: [invalidSvg] } });
+      });
+      expect(screen.getByRole('alert')).toHaveTextContent(/Unsupported format/i);
+      expect(mockUploadProfilePhoto).not.toHaveBeenCalled();
+
+      const oversizedPng = new File([new Uint8Array(2 * 1024 * 1024 + 64)], 'large.png', {
+        type: 'image/png',
+      });
+      await act(async () => {
+        fireEvent.change(logoInput, { target: { files: [oversizedPng] } });
+      });
+      expect(
+        screen.getAllByRole('alert').some((el) => /2 MB or smaller/i.test(el.textContent || ''))
+      ).toBe(true);
+      expect(mockUploadOrgLogo).not.toHaveBeenCalled();
+
+      // Valid PNG profile photo & company logo show preview before saving, then upload
+      const validPhoto = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])], 'me.png', {
+        type: 'image/png',
+      });
+      await act(async () => {
+        fireEvent.change(photoInput, { target: { files: [validPhoto] } });
+      });
+      const savePhotoBtn = await screen.findByRole('button', { name: /Save Photo/i });
+      expect(screen.getByText('Preview')).toBeInTheDocument();
+      await act(async () => {
+        fireEvent.click(savePhotoBtn);
+      });
+      expect(mockUploadProfilePhoto).toHaveBeenCalledTimes(1);
+
+      const validLogo = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 4, 5, 6])], 'logo.png', {
+        type: 'image/png',
+      });
+      await act(async () => {
+        fireEvent.change(logoInput, { target: { files: [validLogo] } });
+      });
+      const saveLogoBtn = await screen.findByRole('button', { name: /Save Logo/i });
+      await act(async () => {
+        fireEvent.click(saveLogoBtn);
+      });
+      expect(mockUploadOrgLogo).toHaveBeenCalledWith('org-alpha', expect.any(File), expect.any(Function));
+      s1.unmount();
+
+      // Saved images show Change Photo / Remove Photo & Replace Logo / Remove Logo and appear in AppShell Header, Sidebar, and WorkspaceSwitcher
+      mockProfileImageUrl = '/api/v1/media/11111111-1111-1111-1111-111111111111';
+      mockOrgLogoUrl = '/api/v1/media/22222222-2222-2222-2222-222222222222';
+      mockAuthOrgs = [
+        {
+          organization: {
+            _id: 'org-alpha',
+            name: 'Alpha Fintech Corp',
+            slug: 'alpha-fintech-11',
+            workspaceType: 'company',
+            status: 'active',
+            defaultCurrency: 'INR',
+            logoUrl: mockOrgLogoUrl,
+          },
+          roles: [{ _id: 'r1', name: 'Company Super Admin', slug: 'company_super_admin' }],
+          isDefault: true,
+        },
+      ];
+
+      const s2 = render(
+        <MemoryRouter>
+          <MotionConfig reducedMotion="always">
+            <SettingsPage />
+          </MotionConfig>
+        </MemoryRouter>
+      );
+      expect(screen.getByRole('button', { name: /Change Photo/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Replace Logo/i })).toBeInTheDocument();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Remove Photo/i }));
+      });
+      expect(mockRemoveProfilePhoto).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Remove Logo/i }));
+      });
+      expect(mockRemoveOrgLogo).toHaveBeenCalledWith('org-alpha');
+      s2.unmount();
+
+      const shellRender = render(
+        <MemoryRouter initialEntries={['/']}>
+          <MotionConfig reducedMotion="always">
+            <AppShell />
+          </MotionConfig>
+        </MemoryRouter>
+      );
+      const headerAndSidebarAvatars = screen.getAllByAltText('Test User profile photo');
+      expect(headerAndSidebarAvatars.length).toBeGreaterThanOrEqual(2);
+      expect(headerAndSidebarAvatars[0].getAttribute('src')).toContain(
+        '/api/v1/media/11111111-1111-1111-1111-111111111111'
+      );
+      const switcherLogo = screen.getByAltText('Alpha Fintech Corp logo');
+      expect(switcherLogo.getAttribute('src')).toContain(
+        '/api/v1/media/22222222-2222-2222-2222-222222222222'
+      );
+      shellRender.unmount();
+    } finally {
+      mockProfileImageUrl = undefined;
+      mockOrgLogoUrl = undefined;
+      mockAuthOrgs = [];
+      mockActiveWorkspaceType = 'company';
+      mockOverridePermissions = null;
+    }
+  });
+
+  it('provides an independent FinCore AccountSelector without triggering on email focus, preserves browser autocomplete, never stores secrets or auto-logs in, and hides Dev Quick Fill unless opted in', async () => {
+    clearRememberedAccounts();
+    setRememberedAccountsEnabled(true);
+    mockLogin.mockClear();
+    mockLogin.mockResolvedValue(undefined);
+    try {
+      // 1. Default clean state: no Dev Quick Fill, proper autocomplete="username" & "current-password"
+      const cleanRender = render(
+        <MemoryRouter>
+          <MotionConfig reducedMotion="always">
+            <LoginPage />
+          </MotionConfig>
+        </MemoryRouter>
+      );
+      expect(screen.queryByText(/Dev Quick Fill/i)).not.toBeInTheDocument();
+      expect(screen.getByLabelText(/Email Address/i)).toHaveAttribute('autocomplete', 'username');
+      expect(screen.getByPlaceholderText('••••••••')).toHaveAttribute(
+        'autocomplete',
+        'current-password'
+      );
+      cleanRender.unmount();
+
+      // 2. Security guarantee: rememberedAccounts never stores passwords or tokens
+      saveRememberedAccount({
+        email: 'Alice@FinCore.dev',
+        name: 'Alice Finance',
+        profileImageUrl: '/api/v1/media/11111111-1111-1111-1111-111111111111',
+        accountType: 'business',
+        // @ts-expect-error verify runtime stripping if extra sensitive props are ever passed
+        password: 'SecretPassword123!',
+        accessToken: 'jwt-secret',
+      });
+      saveRememberedAccount({
+        email: 'bob@zynka.ai',
+        name: 'Bob Personal',
+        accountType: 'individual',
+      });
+      const rawStored = localStorage.getItem('fincore.auth.rememberedAccounts') || '';
+      expect(rawStored).not.toContain('SecretPassword123!');
+      expect(rawStored).not.toContain('jwt-secret');
+      expect(getRememberedAccounts()).toHaveLength(2);
+
+      const loginRender = render(
+        <MemoryRouter>
+          <MotionConfig reducedMotion="always">
+            <LoginPage />
+          </MotionConfig>
+        </MemoryRouter>
+      );
+
+      // 3. Focusing the Email input NEVER triggers the custom AccountSelector dropdown
+      const emailInput = screen.getByLabelText(/Email Address/i) as HTMLInputElement;
+      emailInput.focus();
+      fireEvent.focus(emailInput);
+      expect(screen.queryByRole('listbox', { name: /Recently used accounts/i })).not.toBeInTheDocument();
+
+      // 4. Dedicated "Choose Account" control opens floating panel with avatars, labels & keyboard nav
+      const chooseBtn = screen.getByRole('button', { name: /Choose Account/i });
+      fireEvent.click(chooseBtn);
+      expect(screen.getByRole('listbox', { name: /Recently used accounts/i })).toBeInTheDocument();
+      expect(screen.getByText('Business')).toBeInTheDocument();
+      expect(screen.getByText('Personal')).toBeInTheDocument();
+
+      // Escape key closes panel cleanly
+      fireEvent.keyDown(window, { key: 'Escape' });
+      await waitFor(() => {
+        expect(screen.queryByRole('listbox', { name: /Recently used accounts/i })).not.toBeInTheDocument();
+      });
+
+      // Re-open via Choose Account and select Alice -> populates email cleanly WITHOUT auto-login
+      fireEvent.click(screen.getByRole('button', { name: /Choose Account/i }));
+      fireEvent.click(screen.getByText('alice@fincore.dev'));
+      await waitFor(() => {
+        expect(screen.queryByRole('listbox', { name: /Recently used accounts/i })).not.toBeInTheDocument();
+      });
+      expect(emailInput.value).toBe('alice@fincore.dev');
+      expect(mockLogin).not.toHaveBeenCalled();
+
+      // Normal password entry & submit succeeds
+      fireEvent.change(screen.getByPlaceholderText('••••••••'), { target: { value: 'Password123!' } });
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /^Sign In$/i }));
+      });
+      expect(mockLogin).toHaveBeenCalledWith('alice@fincore.dev', 'Password123!', true);
+      mockLogin.mockClear();
+
+      // "Use another account" clears email without logging in
+      fireEvent.click(screen.getByRole('button', { name: /Use another account/i }));
+      expect(emailInput.value).toBe('');
+      expect(mockLogin).not.toHaveBeenCalled();
+
+      // Remove one remembered account & disable account memory clears storage
+      fireEvent.click(screen.getByRole('button', { name: /Choose Account/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Remove bob@zynka\.ai from saved accounts/i }));
+      expect(getRememberedAccounts()).toHaveLength(1);
+
+      fireEvent.click(screen.getByRole('button', { name: /Disable account memory/i }));
+      expect(isRememberedAccountsEnabled()).toBe(false);
+      expect(getRememberedAccounts()).toHaveLength(0);
+      expect(screen.getByText(/Saved accounts are disabled on this device/i)).toBeInTheDocument();
+
+      loginRender.unmount();
+    } finally {
+      clearRememberedAccounts();
+      setRememberedAccountsEnabled(true);
+      mockLogin.mockReset();
+    }
+  });
+
+  it('renders PublicLayout navigation, 5-column footer, mobile menu, and public pages without fabricated claims', async () => {
+    mockIsAuthenticated = false;
+    try {
+      const publicRender = render(
+        <MotionConfig reducedMotion="user">
+          <MemoryRouter initialEntries={['/']}>
+            <Routes>
+              <Route
+                path="/"
+                element={
+                  <PublicLayout>
+                    <HomePage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/features"
+                element={
+                  <PublicLayout>
+                    <FeaturesPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/about"
+                element={
+                  <PublicLayout>
+                    <AboutPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/contact"
+                element={
+                  <PublicLayout>
+                    <ContactPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/privacy"
+                element={
+                  <PublicLayout>
+                    <PrivacyPolicyPage />
+                  </PublicLayout>
+                }
+              />
+              <Route
+                path="/terms"
+                element={
+                  <PublicLayout>
+                    <TermsOfServicePage />
+                  </PublicLayout>
+                }
+              />
+            </Routes>
+          </MemoryRouter>
+        </MotionConfig>
+      );
+
+      // Header links & CTAs when signed out
+      expect(screen.getAllByRole('link', { name: 'Home' }).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByRole('link', { name: 'Features' }).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByRole('link', { name: 'Pricing' }).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByRole('link', { name: 'About Us' }).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByRole('link', { name: 'Contact Us' }).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByRole('link', { name: 'Sign In' })[0]).toHaveAttribute('href', '/login');
+      expect(screen.getAllByRole('link', { name: 'Get Started' })[0]).toHaveAttribute('href', '/register');
+
+      // Home Hero, preview, benefits & copyright
+      expect(
+        screen.getByRole('heading', { name: /Manage Your Business Finances Smarter with Fincore ERP/i })
+      ).toBeInTheDocument();
+      expect(screen.getByText(/Unified Financial Management/i)).toBeInTheDocument();
+      expect(screen.getByText(/^How It Works$/i)).toBeInTheDocument();
+      expect(screen.getByText(/© 2026 Fincore ERP\. All rights reserved\./i)).toBeInTheDocument();
+
+      const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+      // Switch hero preview mode between Company and Personal with smooth transition
+      fireEvent.click(screen.getByRole('button', { name: /^Personal$/i }));
+      await waitFor(() => {
+        expect(screen.getByText(/Private Personal/i)).toBeInTheDocument();
+      });
+
+      // Toggle mobile menu drawer
+      fireEvent.click(screen.getByRole('button', { name: /Open public menu/i }));
+      expect(screen.getByRole('button', { name: /Close public menu/i })).toBeInTheDocument();
+
+      // Navigate to Features page -> active modules & Coming Soon roadmap (triggers smooth scroll-to-top)
+      fireEvent.click(screen.getAllByRole('link', { name: 'Features' })[0]);
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { name: /What's Coming Next/i })).toBeInTheDocument();
+      });
+      expect(scrollToSpy).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+      scrollToSpy.mockRestore();
+      expect(screen.getAllByText('Coming Soon').length).toBeGreaterThanOrEqual(6);
+      expect(screen.getAllByText(/Double-Entry Accounting/i).length).toBeGreaterThanOrEqual(1);
+
+      // Navigate to Legal Privacy Policy & verify transparent placeholder label
+      fireEvent.click(screen.getByRole('link', { name: 'Privacy Policy' }));
+      await waitFor(() => {
+        expect(screen.getByText(/Placeholder Document Notice:/i)).toBeInTheDocument();
+      });
+
+      publicRender.unmount();
+
+      // When authenticated, PublicLayout shows Open Dashboard instead of Sign In / Get Started
+      mockIsAuthenticated = true;
+      const authHeaderRender = render(
+        <MotionConfig reducedMotion="user">
+          <MemoryRouter initialEntries={['/about']}>
+            <PublicLayout>
+              <AboutPage />
+            </PublicLayout>
+          </MemoryRouter>
+        </MotionConfig>
+      );
+      const header = screen.getByRole('banner');
+      expect(within(header).getByRole('link', { name: /Open Dashboard/i })).toHaveAttribute('href', '/');
+      expect(within(header).queryByRole('link', { name: 'Sign In' })).not.toBeInTheDocument();
+      authHeaderRender.unmount();
+    } finally {
+      mockIsAuthenticated = true;
+    }
+  });
+
+  it('renders PricingPage dynamically from public SubscriptionPlan API and preselects RegisterPage from plan CTA', async () => {
+    mockIsAuthenticated = false;
+    try {
+      const pricingRender = render(
+        <MotionConfig reducedMotion="user">
+          <MemoryRouter initialEntries={['/pricing']}>
+            <Routes>
+              <Route
+                path="/pricing"
+                element={
+                  <PublicLayout>
+                    <PricingPage />
+                  </PublicLayout>
+                }
+              />
+              <Route element={<AuthLayoutShell />}>
+                <Route path="/register" element={<RegisterPage />} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </MotionConfig>
+      );
+
+      // Default tab is Business
+      await waitFor(() => {
+        expect(screen.getAllByText('Business Growth').length).toBeGreaterThanOrEqual(1);
+      });
+      expect(mockListPublicPlans).toHaveBeenCalledWith('business');
+      expect(screen.getByText('Recommended')).toBeInTheDocument();
+      expect(screen.getByText('INR 1,999')).toBeInTheDocument();
+
+      // Toggle billing cycle Monthly -> Yearly when DB metadata provides both
+      fireEvent.click(screen.getByRole('button', { name: /^Yearly$/i }));
+      expect(screen.getByText('INR 19,990')).toBeInTheDocument();
+
+      // Switch to Personal tab -> re-fetches individual plans (unconfigured price renders Configured on Setup)
+      fireEvent.click(screen.getByRole('tab', { name: /Personal/i }));
+      await waitFor(() => {
+        expect(screen.getAllByText('Personal Standard').length).toBeGreaterThanOrEqual(1);
+      });
+      expect(mockListPublicPlans).toHaveBeenCalledWith('individual');
+      expect(screen.getByText('Configured on Setup')).toBeInTheDocument();
+
+      // Switch back to Business and click plan CTA -> navigates to /register?accountType=business&plan=growth
+      fireEvent.click(screen.getByRole('tab', { name: /Business/i }));
+      await waitFor(() => {
+        expect(screen.getAllByText('Business Growth').length).toBeGreaterThanOrEqual(1);
+      });
+      const planLinks = screen.getAllByRole('link', { name: /Start Subscription/i });
+      const registerCta = planLinks.find(
+        (el) => el.getAttribute('href') === '/register?accountType=business&plan=growth'
+      );
+      expect(registerCta).toBeDefined();
+
+      fireEvent.click(registerCta!);
+      await waitFor(() => {
+        expect(screen.getByText(/Plan: growth/i)).toBeInTheDocument();
+      });
+      // Company/Organization field from business accountType preselection is visible
+      expect(screen.getByPlaceholderText('finance@company.com')).toBeInTheDocument();
+
+      pricingRender.unmount();
+    } finally {
+      mockIsAuthenticated = true;
     }
   });
 });

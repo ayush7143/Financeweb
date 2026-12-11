@@ -13,8 +13,25 @@ export const authService = {
   me: () => apiClient.get('/auth/me'),
   switchWorkspace: (payload: { organizationId: string; setDefault?: boolean }) =>
     apiClient.post('/auth/switch-workspace', payload),
-  updateProfile: (payload: { name?: string; phoneNumber?: string; avatarUrl?: string }) =>
-    apiClient.put('/auth/profile', payload),
+  updateProfile: (payload: {
+    name?: string;
+    phoneNumber?: string;
+    avatarUrl?: string;
+    profileImageUrl?: string;
+  }) => apiClient.put('/auth/profile', payload),
+  uploadProfilePhoto: (file: File, onProgress?: (percent: number) => void) => {
+    const fd = new FormData();
+    fd.append('photo', file);
+    return apiClient.post('/auth/profile/photo', fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (evt) => {
+        if (onProgress && evt.total) {
+          onProgress(Math.min(100, Math.round((evt.loaded * 100) / evt.total)));
+        }
+      },
+    });
+  },
+  removeProfilePhoto: () => apiClient.delete('/auth/profile/photo'),
   changePassword: (payload: { currentPassword?: string; newPassword: string }) =>
     apiClient.post('/auth/change-password', payload),
   forgotPassword: (email: string) => apiClient.post('/auth/forgot-password', { email }),
@@ -46,6 +63,19 @@ export const organizationService = {
   get: (id: string) => apiClient.get(`/organizations/${id}`),
   update: (id: string, payload: Record<string, unknown>) =>
     apiClient.put(`/organizations/${id}`, payload),
+  uploadLogo: (id: string, file: File, onProgress?: (percent: number) => void) => {
+    const fd = new FormData();
+    fd.append('logo', file);
+    return apiClient.post(`/organizations/${id}/logo`, fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (evt) => {
+        if (onProgress && evt.total) {
+          onProgress(Math.min(100, Math.round((evt.loaded * 100) / evt.total)));
+        }
+      },
+    });
+  },
+  removeLogo: (id: string) => apiClient.delete(`/organizations/${id}/logo`),
   updateStatus: (
     id: string,
     payload: { status: 'active' | 'suspended'; reason: string; confirmName: string }
@@ -55,6 +85,10 @@ export const organizationService = {
 };
 
 export const subscriptionService = {
+  listPublicPlans: (workspaceType?: 'individual' | 'business') =>
+    apiClient.get('/subscriptions/public/plans', {
+      params: workspaceType ? { workspaceType } : undefined,
+    }),
   listPlans: (params?: { workspaceType?: 'individual' | 'business'; includeInactive?: boolean }) =>
     apiClient.get('/subscriptions/plans', { params }),
   createPlan: (payload: Record<string, unknown>) =>

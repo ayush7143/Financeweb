@@ -27,3 +27,4 @@ export { SystemSetting, ISystemSetting } from './SystemSetting';
 export { Counter, getNextSequence } from './Counter';
 export { Account, IAccount, AccountType, JournalEntry, IJournalEntry, IJournalLine } from './Accounting';
 export { RecurringTemplate, IRecurringTemplate } from './RecurringTemplate';
+export { MediaAsset, IMediaAsset, MediaOwnerType } from './MediaAsset';

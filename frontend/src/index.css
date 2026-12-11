@@ -172,15 +172,89 @@
   .btn-wave-dark {
     --btn-wave-bg: rgba(148, 163, 184, 0.14);
   }
+
+  /* Smooth moving shimmer & focus glow for auth input boxes */
+  .auth-input-shell {
+    position: relative;
+    overflow: hidden;
+    border-radius: 0.75rem;
+    transition:
+      border-color 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .auth-input-shell::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      115deg,
+      transparent 20%,
+      rgba(16, 185, 129, 0.08) 42%,
+      rgba(45, 212, 191, 0.16) 50%,
+      rgba(16, 185, 129, 0.08) 58%,
+      transparent 80%
+    );
+    transform: translateX(-120%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .auth-input-shell:hover::before,
+  .auth-input-shell[data-focused='true']::before {
+    animation: auth-input-sheen 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+
+  .auth-input-beam {
+    background: linear-gradient(90deg, rgba(16, 185, 129, 0.4), #34d399, #2dd4bf, rgba(16, 185, 129, 0.4));
+    background-size: 200% 100%;
+    animation: auth-beam-flow 2.8s linear infinite;
+  }
+
+  /* Keep browser autofill dark-styled so password managers remain visible & high-contrast */
+  .auth-input-shell input:-webkit-autofill,
+  .auth-input-shell input:-webkit-autofill:hover,
+  .auth-input-shell input:-webkit-autofill:focus,
+  .auth-input-shell input:-webkit-autofill:active {
+    -webkit-box-shadow: 0 0 0 1000px #162032 inset !important;
+    -webkit-text-fill-color: #f8fafc !important;
+    caret-color: #34d399 !important;
+    border-radius: 0.75rem;
+    transition: background-color 9999s ease-in-out 0s;
+  }
+}
+
+@keyframes auth-input-sheen {
+  0% {
+    transform: translateX(-120%);
+  }
+  55%,
+  100% {
+    transform: translateX(120%);
+  }
+}
+
+@keyframes auth-beam-flow {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
-  .shimmer-bg {
+  .shimmer-bg,
+  .auth-input-shell::before,
+  .auth-input-beam {
     animation: none !important;
   }
+  .auth-input-shell,
   .hover-slide-text,
   .hover-nav-label,
   .hover-icon-nudge,
